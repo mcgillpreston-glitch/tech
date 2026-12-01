@@ -175,11 +175,21 @@ textarea{min-height:64px;resize:vertical}
 .fillbar .btn{padding:13px 10px;font-size:15px}
 .form .fillbar label.btn{flex-direction:row;color:var(--ink)}
 .fillbar .btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;flex:none}
+.mlook{grid-column:1/-1;display:flex;gap:8px}
+.mlook input{flex:1;min-width:0}
+.mlook .btn{flex:none;padding:11px 16px}
+.mlist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mopt{display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:center;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:7px 10px;text-align:left;width:100%;font-size:13px}
+.mopt img,.mopt i{width:40px;height:40px;border-radius:6px;object-fit:contain;background:var(--sunk);display:block}
+.mopt b{font-weight:600;display:block;overflow-wrap:anywhere}
+.mopt small{color:var(--muted)}
 .form label.sugg,.seg.sugg{position:relative}
 .form label.sugg input,.form label.sugg select{background:var(--sugg);border-color:var(--tag);box-shadow:0 0 0 1px var(--tag)}
 .seg.sugg{box-shadow:0 0 0 2px var(--tag)}
 .ignore{position:absolute;top:-1px;right:0;border:0;background:none;padding:0 2px;font-size:12px;font-weight:600;color:var(--accent);cursor:pointer}
 .seg.sugg .ignore{top:-20px}
+.form .row.sugg{position:relative;padding-right:56px}
+.form .row.sugg .ignore{top:50%;transform:translateY(-50%)}
 .suggbar{background:var(--sugg);border:1px solid var(--tag);border-radius:10px;padding:10px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;color:var(--ink)}
 .suggbar .grow{flex:1 1 200px}
 .viewer.live #camBtn{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff}
@@ -1694,6 +1704,7 @@ function editItem(it, isNew, auto){
         <button type="button" class="btn" id="f-scan">${BAR_SVG}Scan barcode</button>
         <button type="button" class="btn ghost" data-pick="f-idfile">${CAM_SVG}Identify from photo</button>
         <input type="file" id="f-idfile" accept="image/*" hidden>
+        <div class="mlook"><input type="search" id="f-mq" value="${esc(it.model ? [it.brand, it.model].filter(Boolean).join(" ") : "")}" placeholder="Or type a model number, e.g. VN-7200" aria-label="Model number to look up" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button type="button" class="btn ghost" id="f-mgo">Look up</button></div>
       </div>
       <div class="full viewer" id="f-viewer" hidden>
         <video id="f-video" playsinline muted autoplay></video>
@@ -1701,7 +1712,7 @@ function editItem(it, isNew, auto){
         <div class="camtools"><button type="button" class="camtool" id="f-torch" aria-pressed="false" hidden>Light</button><button type="button" class="camtool" id="f-zoom" hidden>1×</button></div>
         <button type="button" class="btn camstop" id="f-camstop">Cancel scan</button>
       </div>
-      <p class="full hint" id="f-msg" style="margin:0">${isNew ? `Scan the barcode on the box or case, or snap a photo of the front cover, to fill in the details${canIdentify() ? "" : ". Identifying from a photo needs online storage (Settings) or a Claude API key; without either the photo is only checked for a barcode"}.` : ""}</p>
+      <p class="full hint" id="f-msg" style="margin:0">${isNew ? `Scan the barcode on the box or case, snap a photo of the front cover, or type the model number from its label, to fill in the details${canIdentify() ? "" : ". Photos and model numbers need online storage (Settings) or a Claude API key; without either a photo is only checked for a barcode"}.` : ""}</p>
       <div class="full suggbar" id="f-sugg" hidden></div>
       <div class="full row" style="align-items:center">
         ${it.hasPhoto ? `<img id="f-photo" ${imgSrc(it)} alt="" style="width:64px;height:64px;border-radius:8px;object-fit:cover">` : `<img id="f-photo" alt="" hidden style="width:64px;height:64px;border-radius:8px;object-fit:cover">`}
@@ -1901,6 +1912,14 @@ function editItem(it, isNew, auto){
     if (sug.gtype) set("#f-gtype", sug.gtype);
     set("#f-plat", sug.platform); showFor();
     set("#f-format", sug.format); set("#f-serial", sug.serial); set("#f-mac", sug.mac); set("#f-unit", sug.unit); set("#f-barcode", sug.barcode);
+    if (sug.battery && BATTERIES.includes(sug.battery) && !$("#f-batbox").hidden && !($("#f-batreq").checked && $("#f-bat").value === sug.battery)) {
+      const pc = $("#f-batreq").checked, pb = $("#f-bat").value, pn = $("#f-batn").value;
+      $("#f-batreq").checked = true; $("#f-bat").value = sug.battery;
+      if (sug.batteryQty && [...$("#f-batn").options].some(o => o.value === String(sug.batteryQty))) $("#f-batn").value = String(sug.batteryQty);
+      showFor();
+      markSugg($("#f-batbox"), () => { $("#f-batreq").checked = pc; $("#f-bat").value = pb; $("#f-batn").value = pn; showFor(); }, $("#f-bat"), "change");
+    }
+    if (sug.poeBudget || sug.poeW || sug.channels) { set("#f-poeb", sug.poeBudget); set("#f-poew", sug.poeW); set("#f-chans", sug.channels); if ($("#f-netbox")) $("#f-netbox").open = true; }
     updateBar();
   }
   const msg = h => { if ($("#f-msg")) $("#f-msg").innerHTML = h; };
@@ -1914,6 +1933,75 @@ function editItem(it, isNew, auto){
     updateBar();
     return true;
   }
+  function productToSug(p){
+    const gg = gameGuess(p.name, p.hint);
+    const g = gg || (p.hint && guessCategory(p.hint.split(">").pop())) || guessCategory([p.name, p.hint].join(" "));
+    const game = gg && !gg.console;
+    return { name: game ? cleanGameTitle(cleanTitle(p.name, "", "")) || cleanTitle(p.name, p.brand, p.model) : cleanTitle(p.name, p.brand, p.model), brand: p.brand, model: game ? "" : p.model,
+      ...(g ? { department: g.department, category: g.category, kind: g.kind } : {}), ...(gg ? { platform: gg.platform, gtype: gg.gtype || "", format: gg.format || "" } : {}) };
+  }
+  /* Look up a typed model number (or product name): the product database for the listing and its picture,
+     and the AI's memory of that model for a tidy name, the right category and what batteries it takes. */
+  async function fillFromModel(raw){
+    lastFill = "model";
+    let q = String(raw || "").trim().replace(/\s+/g, " ");
+    if (q.length < 2) { $("#f-mq").focus(); return msg("Type the model number from the device's label, such as VN-7200. Adding the brand helps: Olympus VN-7200."); }
+    if (!cloudOn() && !claudeOn()) return msg("Looking up a model number needs online storage. Unlock it in Settings with the household key.");
+    stopCam();
+    const brandBox = $("#f-brand").value.trim();
+    if (brandBox && !q.toLowerCase().includes(brandBox.toLowerCase()) && !/\s/.test(q)) q = brandBox + " " + q;   // only a model typed: the Brand box narrows it down
+    const btn = $("#f-mgo"); btn.disabled = true;
+    msg(`Looking up <span class="mono">${esc(q)}</span>…`);
+    const [found, ai] = await Promise.all([searchProducts(q), identifyModel(q).catch(e => ({ err: e }))]);
+    if (!$("#f-name")) return;
+    btn.disabled = false;
+    /* keep database listings that really carry the typed model number, best first; accessories last */
+    const norm = t => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const words = q.split(" ").filter(Boolean), keys = (words.some(w => /\d/.test(w)) ? words.filter(w => /\d/.test(w)) : words).map(norm).filter(Boolean);
+    const brandWords = words.filter(w => !/\d/.test(w)).map(norm).filter(w => w.length > 1);
+    const ACCESSORY = /\b(case|cover|pouch|sleeve|skin|strap|screen protector|replacement|compatible|adapter for|charger for|battery for|cable for|remote for|mount for|stand for|for\s+[a-z0-9-]+\s+[a-z]*\d)/i;
+    const scored = (found.items || []).map(p => {
+      const hay = norm(p.model + " " + p.name);
+      if (!keys.every(k => hay.includes(k))) return null;
+      let sc = 0;
+      if (keys.some(k => norm(p.model) === k)) sc += 3;
+      if (brandWords.some(b2 => norm(p.brand).includes(b2))) sc += 2;
+      if (p.image) sc += 1;
+      if (ACCESSORY.test(p.name)) sc -= 4;
+      return { p, sc };
+    }).filter(Boolean).sort((a, b) => b.sc - a.sc);
+    const seenT = new Set(), matches = scored.map(x => x.p).filter(p => { const k = norm(p.name).slice(0, 48); if (seenT.has(k)) return false; seenT.add(k); return true; }).slice(0, 5);
+    /* the AI's answer counts only when it's about the model that was typed */
+    let aiSug = null;
+    if (ai && !ai.err && ai.known !== false && ai.name) {
+      const aiHay = norm([ai.model, ai.name, ai.brand].join(" "));
+      if (!words.some(w => /\d/.test(w)) || keys.every(k => aiHay.includes(k))) aiSug = identityToSug(ai, "");
+    }
+    let base = null;                                             // suggestions that were there before this lookup stay put
+    const apply = (p) => {
+      if (base) { const mine = suggs.filter(e => !base.has(e)); [...mine].reverse().forEach(x => x.revert()); mine.forEach(clearSugg); } else base = new Set(suggs);
+      let sug, source;
+      if (p) {
+        sug = productToSug(p); source = p.source;
+        if (aiSug) { sug = { ...sug, ...Object.fromEntries(Object.entries(aiSug).filter(([k, v]) => v && k !== "brand")), brand: sug.brand || aiSug.brand }; source += " and the AI's memory of that model"; }
+        if (!sug.model) sug.model = (words.find(w => /\d/.test(w)) || "").toUpperCase();
+      } else { sug = aiSug; source = "the AI's memory of that model"; }
+      applySuggest(sug, source);
+      const pic = p ? useRemotePhoto(p.image) : false;
+      const others = matches.filter(m => m !== p);
+      msg((p ? `Found on ${esc(p.source)}${pic ? ", with a picture" : ""}${aiSug ? ". Category and details come from the AI's memory of that model" : ""}.` : `Filled in from the AI's memory of <span class="mono">${esc(sug.model || q)}</span>. It can be wrong.`)
+        + ` Check the details against the label.`
+        + (others.length ? `<div class="mlist"><span class="hint">${p ? "Not the right one?" : "Or pick a listing:"}</span>${others.map(m => `<button type="button" class="mopt" data-alt="${matches.indexOf(m)}">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : `<i></i>`}<span><b>${esc(m.name.length > 80 ? m.name.slice(0, 80) + "…" : m.name)}</b><small>${esc([m.brand, m.model].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</div>` : ""));
+    };
+    $("#f-msg").onclick = e => { const b2 = e.target.closest("[data-alt]"); if (b2) apply(matches[+b2.dataset.alt]); };
+    if (matches.length) return apply(matches[0]);
+    if (aiSug) return apply(null);
+    const web = `<a href="https://www.google.com/search?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">search the web</a>`;
+    if (found.old && ai && ai.err && ai.err.code === "old") return msg("Model lookup is still being switched on in your online storage. Try again in a few minutes.");
+    const why = found.limit ? `The free product database has reached today's limit (about 20 model searches a day), and the AI doesn't recognise <span class="mono">${esc(q)}</span>.`
+      : `Couldn't find <span class="mono">${esc(q)}</span>.`;
+    msg(`${why} Check it against the label, add the brand in front (like Olympus VN-7200), or ${web} and type the name.`);
+  }
   async function fillFromCode(code, frame){
     lastFill = "scan";
     code = String(code).trim();
@@ -1926,11 +2014,7 @@ function editItem(it, isNew, auto){
     const p = await lookupProduct(code);
     if (!$("#f-name")) return;
     if (p) {
-      const gg = gameGuess(p.name, p.hint);
-      const g = gg || (p.hint && guessCategory(p.hint.split(">").pop())) || guessCategory([p.name, p.hint].join(" "));
-      const game = gg && !gg.console;
-      let sug = { name: game ? cleanGameTitle(cleanTitle(p.name, "", "")) || cleanTitle(p.name, p.brand, p.model) : cleanTitle(p.name, p.brand, p.model), brand: p.brand, model: game ? "" : p.model,
-        ...(g ? { department: g.department, category: g.category, kind: g.kind } : {}), ...(gg ? { platform: gg.platform, gtype: gg.gtype || "", format: gg.format || "" } : {}) }, source = p.source;
+      let sug = productToSug(p), source = p.source;
       if (claudeOn()) {
         msg(dupNote + `Found on ${esc(p.source)}. Asking Claude to tidy it up…`);
         try { const c = await classifyTitle(p.name, p.hint); sug = { ...sug, ...Object.fromEntries(Object.entries(c).filter(([k, v]) => v)) }; source += " and Claude"; } catch(e){}
@@ -1969,6 +2053,8 @@ function editItem(it, isNew, auto){
     } catch(err){ msg(esc((err && err.message) || "Couldn't identify that photo.")); }
   }
   $("#f-scan").onclick = () => startCam(FORM_CAM, fillFromCode);
+  $("#f-mgo").onclick = () => fillFromModel($("#f-mq").value);
+  $("#f-mq").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); fillFromModel($("#f-mq").value); } });
   $("#f-camstop").onclick = () => { stopCam(); msg(""); };
   $("#f-torch").onclick = toggleTorch;
   $("#f-zoom").onclick = cycleZoom;
@@ -3427,6 +3513,42 @@ async function askCloudVision(prompt, blob){
   const j = await r.json();
   return parseJSON(j.text || "");
 }
+/* A question with no picture: Claude when there's a Claude key, otherwise the free AI in your Cloudflare storage. */
+async function askText(prompt){
+  if (claudeOn()) { try { return await askClaude(prompt); } catch(e){ if (!cloudOn()) throw e; } }
+  if (!cloudOn()) throw Object.assign(new Error("Needs online storage"), { code: "off" });
+  let r;
+  try { r = await fetch(`${cloudBase()}/identify`, { method:"POST", headers:{ "Authorization":"Bearer " + CFG.cloudKey, "Content-Type":"application/json" }, body: JSON.stringify({ prompt: prompt + "\nReply with only the JSON object, no other text." }) }); }
+  catch(e){ throw Object.assign(new Error("offline"), { code: "offline" }); }
+  if (r.status === 400 || r.status === 404 || r.status === 501) throw Object.assign(new Error("old worker"), { code: "old" });   // a worker from before text questions were added
+  if (r.status === 429) throw Object.assign(new Error("limit"), { code: "limit" });
+  if (!r.ok) throw Object.assign(new Error("failed"), { code: "failed" });
+  return parseJSON((await r.json()).text || "");
+}
+/* Product listings for a model number or name, through your Cloudflare storage. */
+async function searchProducts(q){
+  if (!cloudOn()) return { items: [], off: true };
+  try {
+    const r = await fetch(`${cloudBase()}/search?q=${encodeURIComponent(q)}`, { headers: { "Authorization": "Bearer " + CFG.cloudKey } });
+    if (r.status === 404) return { items: [], old: true };
+    if (!r.ok) return { items: [], busy: true };
+    const j = await r.json();
+    return { items: Array.isArray(j.items) ? j.items : [], busy: !!j.busy, limit: !!j.limit };
+  } catch(e){ return { items: [], busy: true }; }
+}
+/* What the AI knows about a model number. It's told to say so when it doesn't recognise it. */
+async function identifyModel(q){
+  const r = await askText(
+`Someone is adding a piece of home electronics to an inventory and typed this from its label: "${String(q).replace(/"/g, "'")}". It is a model number, possibly with the brand, or a product name.
+If you recognise the exact product, describe it. If you don't recognise it, or it could be several different products, reply {"known": false} and nothing else. Do not guess.
+Choose department and category ONLY from this list (format "Department > Category"):
+${TAX_LINES}
+Reply with only JSON:
+{"known": true, "name": "short name a person would use, without the model number, e.g. 'Dual-band Wi-Fi router', 'Digital voice recorder', '65\\" OLED TV'", "brand": "the maker", "model": "the model number as the maker writes it", "department": "...", "category": "...", "kind": "tool" or "supply", "format": "for games and movies: disc, cart, digital or code; otherwise null", "platform": "for games and consoles, one of: ${PLATFORMS.map(p => p.id + " (" + p.name + ")").join(", ")}; otherwise null", "battery": "if it takes replaceable batteries, one of: ${BATTERIES.filter(b => b !== "Other" && b !== "Built-in rechargeable").join(", ")}; 'Built-in rechargeable' if its battery is built in; null if it has none or you are not sure", "batteryQty": "how many replaceable batteries it takes, as a number, or null", "poeBudget": "total PoE power budget in watts if it is a PoE switch or PoE recorder, or null", "poeW": "watts it draws if it is powered over PoE, or null", "channels": "number of camera channels if it is a camera recorder (NVR/DVR), or null"}
+Use "supply" only for things that get used up or are kept as a stock count. Use null for anything you are not sure of.`);
+  if (r && r.known !== false && !validCat(r.department, r.category)) { const g = guessCategory([r.name, r.category].join(" ")); if (g) Object.assign(r, { department: g.department, category: g.category }); }
+  return r;
+}
 /* ---------- Claude (optional API key) ---------- */
 const loadedScripts = {};
 function loadScript(src){
@@ -3743,6 +3865,8 @@ function identityToSug(r, code){
   const out = { name: r.name || "", brand: r.brand || "", model: r.model || "", kind: r.kind === "supply" ? "supply" : r.kind === "tool" ? "tool" : "",
     format: GAME_FORMATS[r.format] ? r.format : "", serial: r.serial ? cleanSerial(r.serial) : "", mac: r.mac ? normMac(r.mac) : "", unit: UNITS.includes(r.unit) ? r.unit : "", barcode: code || (r.barcode ? String(r.barcode).replace(/\D/g, "") : "") };
   if (validCat(r.department, r.category)) { out.department = r.department; out.category = r.category; }
+  if (BATTERIES.includes(r.battery)) { out.battery = r.battery; if (num(r.batteryQty) > 0) out.batteryQty = Math.round(num(r.batteryQty)); }
+  for (const k of ["poeBudget", "poeW", "channels"]) if (num(r[k]) > 0 && num(r[k]) < 5000) out[k] = num(r[k]);
   if (PLAT[r.platform]) {
     out.platform = r.platform;
     if (out.department === "Video Games") { out.category = platGamesCat(r.platform); if (!out.format) out.format = PLAT[r.platform].fmt; }
