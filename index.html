@@ -259,6 +259,26 @@ details.netbox .form{padding-bottom:12px}
 .pl-lbl{fill:var(--ink);font-family:var(--display);font-weight:700;text-anchor:middle;pointer-events:none}
 .pl-sub{fill:var(--muted);font-family:var(--body);text-anchor:middle;pointer-events:none}
 #roomHead{margin:4px 0 8px;scroll-margin-top:80px}
+/* Ports */
+.portrow{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.portrow select{width:auto;max-width:60%;padding:6px 30px 6px 10px;font-size:13px}
+.pchip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:3px 8px;font:500 12.5px var(--mono);margin:0 5px 5px 0}
+.pchip:hover{border-color:var(--accent)}
+.portedit{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:10px 12px}
+.portedit .chips{flex-wrap:wrap;align-items:center}
+.portedit .chips select{width:auto;padding:5px 28px 5px 10px;font-size:13px;border-radius:99px}
+.prow{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--line)}
+.prow:first-child{margin-top:10px}
+.prow.dir{grid-template-columns:1fr auto}
+.prow.dir .pdel{grid-column:2;grid-row:1}
+.prow.dir .psteps{grid-column:1/-1;grid-row:2}
+.psteps{display:flex;gap:22px;align-items:center}
+.prow .pname{min-width:0;font-weight:600;font-size:14px;color:var(--ink)}
+.prow .pname small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+.pstep{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--muted)}
+.pstep b{min-width:20px;text-align:center;color:var(--ink);font:600 14px var(--mono)}
+.pstep .step{width:30px;height:30px;color:var(--ink)}
+.prow .pdel{border:0;background:none;color:var(--muted);font-size:15px;padding:4px 2px}
 /* Picker: "what are you trying to do?" */
 .pickfab{position:fixed;right:max(16px,calc(50% - 324px));bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;align-items:center;gap:8px;border:0;border-radius:99px;padding:11px 16px 11px 13px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.32)}
 .pickfab svg,.actions .btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -495,6 +515,7 @@ nav.tabs button[aria-current="page"]{color:var(--accent);font-weight:600}
     </div>
     <div class="catrow"><div class="chips" id="depts"></div><div class="viewtoggle" role="group" aria-label="View"><button id="vw-list" aria-pressed="true">List</button><button id="vw-tiles" aria-pressed="false">Pictures</button></div></div>
     <div class="chips cats" id="cats" hidden></div>
+    <div class="portrow" id="portRow" hidden><label for="portSel">Port</label><select id="portSel"></select><span id="portNote"></span></div>
     <div class="answer" id="answer"></div>
     <div id="consoleTree"></div>
     <div class="shelf" id="shelf"></div>
@@ -1100,7 +1121,139 @@ function guessCategory(text){
   }
   return best;
 }
-function searchText(it){ return [it.name, it.brand, it.model, it.code, it.barcode, it.category, it.department, locName(it.locationId), (S.locs[it.locationId] || {}).room, it.notes, it.serial, it.ip, it.mac, it.host, it.firmware, it.format && GAME_FORMATS[it.format], platName(it.platform), it.battery, it.loan && it.loan.to].join(" ").toLowerCase(); }
+/* ---------- ports & connectors ----------
+   A device lists its ports: picture and sound ports count inputs and outputs separately (a TV has HDMI in,
+   a console HDMI out, a receiver both); the rest are a plain count. Cables, adapters and memory cards have
+   connectors instead: ticked on the item, or read from an unambiguous name ("USB-C to HDMI cable").
+   From that the app works out which cables fit a device, and which devices can plug into each other. */
+const PORT_GROUPS = ["Video", "Audio", "Network", "USB & data", "Cards & storage", "Power"];
+const PORT_TYPES = [
+  ["hdmi", "HDMI", "HDMI", "Video", 1], ["dp", "DisplayPort", "DisplayPort", "Video", 1], ["minidp", "Mini DisplayPort", "Mini DisplayPort", "Video", 1],
+  ["vga", "VGA", "VGA", "Video", 1], ["dvi", "DVI", "DVI", "Video", 1], ["component", "Component/AV", "Component or composite video (RCA)", "Video", 1],
+  ["optical", "Optical", "Optical audio (TOSLINK)", "Audio", 1], ["coaxdig", "Coax digital", "Coax digital audio", "Audio", 1], ["rca", "RCA audio", "RCA audio (red and white)", "Audio", 1],
+  ["aux", "3.5 mm", "3.5 mm audio (headphone or aux)", "Audio", 1], ["quarter", "6.35 mm", "6.35 mm (quarter-inch) audio", "Audio", 1], ["xlr", "XLR", "XLR", "Audio", 1], ["speaker", "Speaker wire", "Speaker wire terminals", "Audio", 1],
+  ["lan", "LAN", "LAN (Ethernet)", "Network", 0], ["wan", "WAN", "WAN / internet", "Network", 0], ["sfp", "SFP", "SFP / SFP+", "Network", 0], ["coax", "Coax", "Coax (antenna or cable TV)", "Network", 0], ["phone", "Phone line", "Phone line (RJ11)", "Network", 0],
+  ["usba", "USB-A", "USB-A", "USB & data", 0], ["usbc", "USB-C", "USB-C", "USB & data", 0], ["tb", "Thunderbolt", "Thunderbolt", "USB & data", 0], ["usbb", "USB-B", "USB-B (printer type)", "USB & data", 0],
+  ["microusb", "Micro-USB", "Micro-USB", "USB & data", 0], ["miniusb", "Mini-USB", "Mini-USB", "USB & data", 0], ["lightning", "Lightning", "Lightning", "USB & data", 0],
+  ["sd", "SD card", "SD card slot", "Cards & storage", 0], ["microsd", "microSD", "microSD card slot", "Cards & storage", 0], ["sata", "SATA", "SATA / eSATA", "Cards & storage", 0],
+  ["pwr", "Power", "Power (built-in cord or its own adapter)", "Power", 0], ["c13", "Power C13", "Power socket C13 (PC and monitor cord)", "Power", 0], ["c7", "Power C7", "Power socket C7 (figure-8 cord)", "Power", 0],
+  ["c5", "Power C5", "Power socket C5 (cloverleaf cord)", "Power", 0], ["dc", "DC jack", "Power: DC barrel jack", "Power", 0]
+].map(([id, short, label, group, dir]) => ({ id, short, label, group, dir: !!dir }));
+const PORT = Object.fromEntries(PORT_TYPES.map(p => [p.id, p]));
+const PORT_QUICK = ["hdmi", "lan", "usba", "usbc", "optical", "aux", "pwr"];
+/* Things that take a picture or sound in, rather than send it out. */
+const SINK_CATS = /^TVs$|Monitors|Projectors|AV Receivers|Soundbars|^Speakers$|Subwoofers|Headphones|Bluetooth Speakers|Smart Speakers|Gaming Headsets/;
+/* Usual ports by category, as a starting point when Ports is ticked: [type, in or count, out]. */
+const PORT_PRESETS = {
+  "TVs": [["hdmi", 4, 0], ["optical", 0, 1], ["lan", 1], ["usba", 2], ["coax", 1], ["pwr", 1]],
+  "Monitors": [["hdmi", 2, 0], ["dp", 1, 0], ["c13", 1]],
+  "Projectors & Screens": [["hdmi", 2, 0], ["aux", 0, 1], ["usba", 1], ["c13", 1]],
+  "AV Receivers & Amps": [["hdmi", 6, 2], ["optical", 2, 0], ["coaxdig", 1, 0], ["rca", 2, 0], ["speaker", 0, 7], ["lan", 1], ["pwr", 1]],
+  "Soundbars": [["hdmi", 1, 1], ["optical", 1, 0], ["aux", 1, 0], ["usba", 1], ["pwr", 1]],
+  "Speakers": [["speaker", 1, 0]], "Subwoofers": [["rca", 1, 0], ["pwr", 1]],
+  "Streaming Devices": [["hdmi", 0, 1], ["microusb", 1]],
+  "Blu-ray & Media Players": [["hdmi", 0, 1], ["optical", 0, 1], ["lan", 1], ["usba", 1], ["c7", 1]],
+  "Game Consoles": [["hdmi", 0, 1], ["lan", 1], ["usba", 2], ["c7", 1]],
+  "Handheld Consoles": [["usbc", 1], ["aux", 0, 1], ["microsd", 1]],
+  "Retro Consoles": [["component", 0, 1], ["dc", 1]],
+  "Desktops": [["hdmi", 0, 1], ["dp", 0, 1], ["lan", 1], ["usba", 6], ["usbc", 1], ["aux", 0, 1], ["c13", 1]],
+  "Laptops": [["hdmi", 0, 1], ["usba", 2], ["usbc", 2], ["aux", 0, 1]],
+  "Docks & Hubs": [["hdmi", 0, 2], ["lan", 1], ["usba", 3], ["usbc", 2]],
+  "Routers & Gateways": [["wan", 1], ["lan", 4], ["dc", 1]],
+  "Modems & ONTs": [["coax", 1], ["lan", 1], ["dc", 1]],
+  "Network Switches": [["lan", 8], ["dc", 1]], "PoE Switches & Injectors": [["lan", 8], ["c13", 1]],
+  "Mesh Wi-Fi & Access Points": [["lan", 1], ["dc", 1]],
+  "NVRs & DVRs": [["hdmi", 0, 1], ["vga", 0, 1], ["lan", 1], ["usba", 2], ["dc", 1]],
+  "PoE IP Cameras": [["lan", 1]], "NAS & Network Storage": [["lan", 1], ["usba", 2], ["dc", 1]],
+  "Printers & Scanners": [["usbb", 1], ["lan", 1], ["c7", 1]],
+  "Turntables & Hi-Fi": [["rca", 0, 1], ["pwr", 1]],
+  "Bluetooth Speakers": [["usbc", 1], ["aux", 1, 0]], "Headphones & Earbuds": [["usbc", 1], ["aux", 1, 0]],
+  "Phones": [["usbc", 1]], "Tablets": [["usbc", 1]], "Controllers": [["usbc", 1]],
+  "Cameras": [["usbc", 1], ["sd", 1]], "Action Cameras": [["usbc", 1], ["microsd", 1]]
+};
+const isPlug = it => !!it && (it.department === "Cables & Adapters" || it.category === "USB Drives & Memory Cards");
+/* A device's ports, tidied: {t, i, o} for picture and sound ports, {t, n} for the rest (and for every connector on a cable). */
+function portsOf(it){
+  const plug = isPlug(it);
+  return (Array.isArray(it && it.ports) ? it.ports : []).filter(p => p && PORT[p.t]).map(p => PORT[p.t].dir && !plug
+    ? { t: p.t, i: Math.max(0, Math.round(num(p.i))), o: Math.max(0, Math.round(num(p.o))) }
+    : { t: p.t, n: Math.max(0, Math.round(num(p.n) || num(p.i) + num(p.o))) }).filter(p => p.n > 0 || num(p.i) + num(p.o) > 0);
+}
+const portText = p => PORT[p.t].dir && p.n == null ? `${PORT[p.t].short} ${[p.i ? `in ×${p.i}` : "", p.o ? `out ×${p.o}` : ""].filter(Boolean).join(" · ")}` : `${PORT[p.t].short}${p.n > 1 ? ` ×${p.n}` : ""}`;
+/* Connector names that leave no doubt. Vague names ("audio cable", "power cord") are left alone: tick Connectors on those. */
+const PLUG_RE = [
+  ["hdmi", /hdmi/i], ["minidp", /mini[\s-]?display\s?port|mini[\s-]?dp\b/i], ["dp", /display\s?port|\bdp\b/i], ["tb", /thunderbolt/i],
+  ["usbc", /usb[\s-]?c\b|type[\s-]?c\b/i], ["usba", /usb[\s-]?a\b|type[\s-]?a\b|usb extension|usb (flash|stick|thumb)|flash drive|thumb drive/i],
+  ["usbb", /usb[\s-]?b\b|printer cable/i], ["microusb", /micro[\s-]?usb/i], ["miniusb", /mini[\s-]?usb/i], ["lightning", /lightning/i],
+  ["lan", /ethernet|\bcat\s?[5678][ae]?\b|patch (cable|cord)|rj-?45/i], ["optical", /optical|toslink/i], ["coaxdig", /digital coax|coaxial digital/i],
+  ["rca", /\brca\b/i], ["aux", /3\.5\s?mm|\baux\b/i], ["quarter", /6\.35\s?mm|quarter[\s-]?inch/i], ["xlr", /\bxlr\b/i], ["speaker", /speaker (wire|cable)/i],
+  ["coax", /\bcoax|rg-?6\b|rg-?59\b|antenna cable/i], ["vga", /\bvga\b/i], ["dvi", /\bdvi\b/i], ["component", /component|composite/i], ["sata", /\be?sata\b/i], ["phone", /rj-?11|phone (line|cord|cable)/i],
+  ["c13", /\bc13\b|pc power|monitor power|computer power cord/i], ["c7", /\bc7\b|figure[\s-]?8/i], ["c5", /\bc5\b|clover/i],
+  ["microsd", /micro[\s-]?sd/i], ["sd", /\bsd(hc|xc)?\b/i]
+];
+const PLUG_CATS = { "HDMI Cables": ["hdmi"], "Ethernet Patch Cables": ["lan"], "DisplayPort Cables": ["dp"], "Coax & RF": ["coax"] };
+function guessPlugs(name, category){
+  let text = String(name || "");
+  const hits = new Set(PLUG_RE.filter(([, re]) => re.test(text)).map(([t]) => t));
+  if (hits.has("minidp") && !/display\s?port|\bdp\b/i.test(text.replace(/mini[\s-]?display\s?port|mini[\s-]?dp\b/ig, " "))) hits.delete("dp");
+  if (hits.has("microsd") && !/\bsd(hc|xc)?\b/i.test(text.replace(/micro[\s-]?sd(hc|xc)?/ig, " "))) hits.delete("sd");
+  if (hits.has("coaxdig")) hits.delete("coax");
+  return hits.size ? [...hits] : (PLUG_CATS[category] || []).slice();
+}
+/* What a cable, adapter or card plugs into. */
+function plugTypes(it){
+  if (!isPlug(it)) return [];
+  const own = portsOf(it).map(p => p.t);
+  return own.length ? [...new Set(own)] : guessPlugs([it.name, it.model].join(" "), it.category);
+}
+const PORT_ACCEPTS = { tb: ["usbc"], wan: ["lan"] };
+const portAccepts = (port, plug) => port === plug || (PORT_ACCEPTS[port] || []).includes(plug);
+const hasPort = (it, t) => isPlug(it) ? plugTypes(it).some(x => portAccepts(t, x)) : portsOf(it).some(p => p.t === t);
+/* Devices this one can send picture or sound to, and take it from: an output here meets an input there. */
+function linksFor(d){
+  const mine = portsOf(d).filter(p => PORT[p.t].dir), to = [], from = [];
+  if (!mine.length) return { to, from };
+  for (const o of Object.values(S.items)) {
+    if (o.id === d.id || !isDevice(o) || isPlug(o) || o.status === "retired") continue;
+    const theirs = portsOf(o); if (!theirs.length) continue;
+    const t1 = [], t2 = [];
+    for (const p of mine) { const q = theirs.find(x => x.t === p.t); if (!q) continue; if (p.o && q.i) t1.push(p.t); if (p.i && q.o) t2.push(p.t); }
+    if (t1.length) to.push({ dev: o, types: t1 });
+    if (t2.length) from.push({ dev: o, types: t2 });
+  }
+  const room = x => roomKey((S.locs[x.locationId] || {}).room), near = x => x.locationId && x.locationId === d.locationId ? 0 : room(x) && room(x) === room(d) ? 1 : 2;
+  const srt = (a, b) => near(a.dev) - near(b.dev) || a.dev.name.localeCompare(b.dev.name);
+  return { to: to.sort(srt), from: from.sort(srt) };
+}
+function portFacts(it, add){
+  const link = x => `<button class="link" data-a="goto" data-f="${esc(x.id)}">${esc(x.name)}</button>`;
+  const chip = (t, text) => `<button class="pchip" data-a="port" data-f="${t}" title="Show everything with ${esc(PORT[t].short)}">${esc(text)}</button>`;
+  if (isPlug(it)) {
+    const types = plugTypes(it); if (!types.length) return;
+    const own = portsOf(it);
+    add("Connectors", types.map(t => chip(t, own.length ? portText(own.find(p => p.t === t)) : PORT[t].short)).join("") + (own.length ? "" : ` <span class="hint">read from its name</span>`));
+    const devs = Object.values(S.items).filter(d => isDevice(d) && !isPlug(d) && d.status !== "retired" && portsOf(d).some(p => types.some(t => portAccepts(p.t, t)))).sort((a, b) => a.name.localeCompare(b.name));
+    if (devs.length) add("Fits", devs.slice(0, 8).map(link).join(", ") + (devs.length > 8 ? ` and ${devs.length - 8} more` : ""));
+    return;
+  }
+  const ps = portsOf(it); if (!ps.length) return;
+  add("Ports", ps.map(p => chip(p.t, portText(p))).join(""));
+  const plugs = Object.values(S.items).filter(x => isPlug(x) && x.status !== "retired"), rows = [], none = [];
+  for (const p of ps) {
+    if (p.t === "pwr") continue;
+    const fit = plugs.filter(x => plugTypes(x).some(t => portAccepts(p.t, t)));
+    if (fit.length) rows.push(`<span class="hint">${esc(PORT[p.t].short)}:</span> ` + fit.map(x => `${link(x)}${x.kind === "supply" ? ` <span class="hint">(${num(x.amount)})</span>` : ""}`).join(", "));
+    else if (/Video|Audio|Network/.test(PORT[p.t].group) || /^c\d/.test(p.t)) none.push(PORT[p.t].short);
+  }
+  if (rows.length || none.length) add("Cables that fit", rows.join("<br>") + (none.length ? `${rows.length ? "<br>" : ""}<span class="hint">None in your list for ${esc(none.join(", "))}</span>` : ""));
+  const { to, from } = linksFor(it);
+  const list = arr => arr.slice(0, 6).map(x => `${link(x.dev)} <span class="hint">(${esc(x.types.map(t => PORT[t].short).join(", "))})</span>`).join(", ") + (arr.length > 6 ? ` and ${arr.length - 6} more` : "");
+  if (to.length) add("Sends to", list(to));
+  if (from.length) add("Takes from", list(from));
+}
+S.port = "";
+function searchText(it){ return [it.name, it.brand, it.model, it.code, it.barcode, it.category, it.department, locName(it.locationId), (S.locs[it.locationId] || {}).room, it.notes, it.serial, it.ip, it.mac, it.host, it.firmware, it.format && GAME_FORMATS[it.format], platName(it.platform), it.battery, it.loan && it.loan.to,
+  ...(isPlug(it) ? plugTypes(it) : portsOf(it).map(p => p.t)).filter(t => PORT[t].group !== "Power").map(t => PORT[t].short)].join(" ").toLowerCase(); }
 function matches(it, q){
   if (!q) return true;
   const hay = searchText(it), hayW = new Set(words(hay));
@@ -1140,8 +1293,17 @@ function renderGarage(){
     $("#cats").hidden = false;
   } else $("#cats").hidden = true;
 
+  /* port filter: every port and connector type in the list, with how many things have it */
+  const pcount = {};
+  items.forEach(i => new Set(isPlug(i) ? plugTypes(i) : portsOf(i).map(p => p.t)).forEach(t => pcount[t] = (pcount[t] || 0) + 1));
+  if (S.port && !PORT[S.port]) S.port = "";
+  const ptypes = PORT_TYPES.filter(p => pcount[p.id] || p.id === S.port);
+  $("#portRow").hidden = !ptypes.length;
+  $("#portSel").innerHTML = `<option value="">Any port</option>` + PORT_GROUPS.map(g => { const ts = ptypes.filter(p => p.group === g); return ts.length ? `<optgroup label="${g}">${ts.map(p => `<option value="${p.id}" ${p.id === S.port ? "selected" : ""}>${esc(p.short)} · ${pcount[p.id] || 0}</option>`).join("")}</optgroup>` : ""; }).join("");
+  if (S.port) { const hit = items.filter(i => hasPort(i, S.port)), cab = hit.filter(isPlug).length;
+    $("#portNote").innerHTML = `${hit.length - cab} with this port · ${cab} cable${cab === 1 ? "" : "s"} or card${cab === 1 ? "" : "s"} that fit${cab === 1 ? "s" : ""} <button class="link" data-portclear="1">Clear</button>`; } else $("#portNote").textContent = "";
   const fpass = it => S.f === "all" || (S.f === "out" && isOut(it)) || (S.f === "attn" && isAttn(it)) || (S.f === "low" && isLow(it));
-  const list = items.filter(it => fpass(it) && (S.dept === "All" || it.department === S.dept) && (S.cat === "All" || it.category === S.cat) && matches(it, S.q))
+  const list = items.filter(it => fpass(it) && (S.dept === "All" || it.department === S.dept) && (S.cat === "All" || it.category === S.cat) && (!S.port || hasPort(it, S.port)) && matches(it, S.q))
     .sort((a, b) => (isOverdue(b) - isOverdue(a)) || (isAttn(b) - isAttn(a)) || (isLow(b) - isLow(a)) || a.name.localeCompare(b.name));
 
   if (S.q.trim()) {
@@ -1496,6 +1658,7 @@ function openItem(id){
   add("Where", loc ? `${esc(loc.name)}${loc.room ? ` · ${esc(loc.room)}` : ""}` : `<span class="hint">Not assigned</span>`);
   add(isGame(it) ? "Publisher" : "Brand", esc([it.brand, it.model].filter(Boolean).join(" · ")));
   add("Serial", it.serial ? `<span class="mono">${esc(it.serial)}</span>` : "");
+  portFacts(it, add);
   if (isDevice(it) && it.battery) {
     if (!looseBattery(it.battery)) add("Batteries", esc(it.battery));
     else {
@@ -1555,6 +1718,7 @@ function openItem(id){
     if (a === "goto") return openItem(b.dataset.f);
     if (a === "addgame") return addGame(cur.platform);
     if (a === "media") return openMedia(id);
+    if (a === "port") { S.port = b.dataset.f; S.dept = "All"; S.cat = "All"; S.q = ""; S.f = "all"; $("#q").value = ""; closeSheet(); showTab("garage"); return window.scrollTo({ top: 0 }); }
     if (a === "addbat") return editItem({ kind:"supply", name: cur.battery + " batteries", department:"Power & Batteries", category: /^CR|LR44/.test(cur.battery) ? "Coin & Button Cells" : /^(AA|AAA)$/.test(cur.battery) ? "AA & AAA Batteries" : "9V & Other Batteries", unit:"count", amount:0, threshold: Math.max(2, num(cur.batteryQty) || 1), restock: 24 }, true);
     if (a === "net") return editItem(cur, false, { net: true });
     if (a === "spare" || a === "retire") { setStatus(cur, a === "spare" ? "spare" : "retired"); toast(cur.name + (a === "spare" ? " marked as a spare" : " retired")); return openItem(id); }
@@ -1728,6 +1892,13 @@ function editItem(it, isNew, auto){
       <label class="full">Place<select id="f-loc">${locOptions(it.locationId)}</select></label>
       <div class="full form" id="f-newbox" hidden style="grid-column:1/-1"><label class="full">Name of the new place<input type="text" id="f-new" placeholder="e.g. TV stand, office desk, cable bin"></label></div>
 
+      <label class="full check" id="f-portbox"><input type="checkbox" id="f-portreq" ${portsOf(it).length ? "checked" : ""}> <span id="f-portlbl">Ports</span></label>
+      <div class="full portedit" id="f-ports" hidden>
+        <div class="chips" id="f-portquick"></div>
+        <div id="f-portlist"></div>
+        <p class="hint" id="f-porthint" style="margin:8px 0 0"></p>
+      </div>
+
       <div class="full form" data-for="tool" style="grid-column:1/-1">
         <label data-only="game">Format<select id="f-format"><option value="">—</option>${Object.entries(GAME_FORMATS).map(([k, v]) => `<option value="${k}" ${k === it.format ? "selected" : ""}>${v}</option>`).join("")}</select></label>
         <label>How many<input type="number" id="f-qty" min="1" step="1" inputmode="numeric" value="${esc(num(it.qty) || 1)}"></label>
@@ -1779,6 +1950,51 @@ function editItem(it, isNew, auto){
     </div>`);
 
   let kind = it.kind;
+  /* -- ports -- */
+  let ports = portsOf(it).map(p => ({ ...p }));
+  const plugMode = () => $("#f-dept").value === "Cables & Adapters" || $("#f-cat").value === "USB Drives & Memory Cards";
+  const sinkNow = () => SINK_CATS.test($("#f-cat").value);
+  function normPorts(){                      // a cable counts ends; a device counts picture and sound ports as in and out
+    const plug = plugMode(), def = sinkNow() ? "i" : "o";
+    ports = ports.filter(p => PORT[p.t]).map(p => {
+      if (PORT[p.t].dir && !plug) return p.n == null ? { t: p.t, i: num(p.i), o: num(p.o) } : { t: p.t, i: def === "i" ? num(p.n) : 0, o: def === "o" ? num(p.n) : 0 };
+      return { t: p.t, n: p.n == null ? num(p.i) + num(p.o) : num(p.n) };
+    });
+  }
+  function renderPorts(){
+    const plug = plugMode();
+    $("#f-portquick").innerHTML = PORT_QUICK.map(t => `<button type="button" class="chip" data-padd="${t}">+ ${esc(PORT[t].short)}</button>`).join("")
+      + `<select id="f-portmore" aria-label="Add another kind of ${plug ? "connector" : "port"}"><option value="">More…</option>${PORT_GROUPS.map(g => `<optgroup label="${g}">${PORT_TYPES.filter(p => p.group === g).map(p => `<option value="${p.id}">${esc(p.label)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+    const step = (k, f, lab) => `<span class="pstep">${lab ? `<span>${lab}</span>` : ""}<button type="button" class="step" data-pstep="${k}:${f}:-1" aria-label="One fewer">−</button><b>${num(ports[k][f])}</b><button type="button" class="step" data-pstep="${k}:${f}:1" aria-label="One more">+</button></span>`;
+    $("#f-portlist").innerHTML = ports.map((p, k) => { const T = PORT[p.t];
+      const two = T.dir && !plug;
+      return `<div class="prow${two ? " dir" : ""}"><span class="pname">${esc(T.short)}${T.label !== T.short ? `<small>${esc(T.label)}</small>` : ""}</span><span class="psteps">${two ? step(k, "i", "In") + step(k, "o", "Out") : step(k, "n", "")}</span><button type="button" class="pdel" data-pdel="${k}" aria-label="Remove ${esc(T.short)}">✕</button></div>`; }).join("")
+      || `<p class="hint" style="margin:8px 0 0">${plug ? "Tap what each end plugs into. An HDMI cable is HDMI × 2; a USB-C to HDMI cable is one of each." : "Tap each kind of port it has, then use + and − for how many."}</p>`;
+  }
+  function addPort(t){
+    const T = PORT[t]; if (!T) return;
+    const plug = plugMode(); let p = ports.find(x => x.t === t);
+    if (!p) {
+      if (plug && ports.length === 1 && ports[0].n === 2) ports[0].n = 1;      // a second kind of end: the cable is one of each
+      p = T.dir && !plug ? { t, i: 0, o: 0 } : { t, n: plug && !ports.length ? 1 : 0 };   // a cable's first connector starts as both ends
+      ports.push(p);
+    }
+    if (T.dir && !plug) { const f = sinkNow() ? "i" : "o"; p[f] = num(p[f]) + 1; } else p.n = num(p.n) + 1;
+    $("#f-porthint").textContent = ""; renderPorts();
+  }
+  /* Ticking the box starts from the usual ports for the category (or a cable's name), ready to correct. */
+  function presetPorts(){
+    if (ports.length) return;
+    if (plugMode()) {
+      const g = guessPlugs($("#f-name").value, $("#f-cat").value);
+      ports = g.map(t => ({ t, n: g.length === 1 ? 2 : 1 }));
+      $("#f-porthint").textContent = g.length ? "Read from the name. Change it if it's wrong." : "";
+    } else {
+      const pre = PORT_PRESETS[$("#f-cat").value] || [];
+      ports = pre.map(([t, a, b2]) => PORT[t].dir ? { t, i: a || 0, o: b2 || 0 } : { t, n: a || 1 });
+      $("#f-porthint").textContent = pre.length ? `These are the usual ports for ${$("#f-cat").value}. Change the counts to match yours, and remove any it doesn't have.` : "";
+    }
+  }
   const showFor = () => {
     const dept = $("#f-dept").value, vg = dept === "Video Games", gm = dept === "Gaming", gt = $("#f-gtype").value;
     $("#f-gtypebox").hidden = !gm; $("#f-platbox").hidden = !(vg || gm);
@@ -1792,6 +2008,12 @@ function editItem(it, isNew, auto){
     $("#f-brandlbl").textContent = game ? "Publisher" : "Brand"; $("#f-modellbl").textContent = game ? "Edition" : "Model";
     if (/^(Networking|Security Cameras)/.test($("#f-dept").value) && $("#f-netbox")) $("#f-netbox").open = true;
     $("#f-batbox").hidden = game || kind !== "tool";
+    /* ports for devices, connectors for cables, adapters and memory cards */
+    const plug = plugMode(), portable = plug || (kind === "tool" && !game);
+    $("#f-portbox").hidden = !portable;
+    $("#f-portlbl").textContent = plug ? "Connectors (what its ends plug into)" : "Ports (HDMI, LAN, USB, power…)";
+    $("#f-ports").hidden = !portable || !$("#f-portreq").checked;
+    if (!$("#f-ports").hidden) { normPorts(); renderPorts(); }
     const batOn = !game && kind === "tool" && $("#f-batreq").checked;
     $("#sheetCard").querySelectorAll("[data-bat]").forEach(el => el.hidden = !batOn);
     $("#f-batn").closest("label").hidden = !batOn || !looseBattery($("#f-bat").value);
@@ -1814,6 +2036,17 @@ function editItem(it, isNew, auto){
   };
   showLink();
   $("#f-gtype").onchange = () => { showFor(); presetBattery(); showFor(); };
+  $("#f-portreq").onchange = () => { if ($("#f-portreq").checked) presetPorts(); showFor(); };
+  $("#f-ports").addEventListener("click", e => {
+    const a = e.target.closest("[data-padd]"); if (a) return addPort(a.dataset.padd);
+    const d = e.target.closest("[data-pdel]"); if (d) { ports.splice(+d.dataset.pdel, 1); return renderPorts(); }
+    const st = e.target.closest("[data-pstep]"); if (!st) return;
+    const [k, f, by] = st.dataset.pstep.split(":"), p = ports[+k]; if (!p) return;
+    p[f] = Math.max(0, Math.min(99, num(p[f]) + +by));
+    if (!(p.n > 0) && !(num(p.i) + num(p.o) > 0)) ports.splice(+k, 1);
+    renderPorts();
+  });
+  $("#f-ports").addEventListener("change", e => { if (e.target.id === "f-portmore" && e.target.value) addPort(e.target.value); });
   $("#f-plat").onchange = () => {
     const p = PLAT[$("#f-plat").value];
     if (p && $("#f-dept").value === "Video Games" && !$("#f-format").value && p.fmt) $("#f-format").value = p.fmt;
@@ -1918,6 +2151,11 @@ function editItem(it, isNew, auto){
       if (sug.batteryQty && [...$("#f-batn").options].some(o => o.value === String(sug.batteryQty))) $("#f-batn").value = String(sug.batteryQty);
       showFor();
       markSugg($("#f-batbox"), () => { $("#f-batreq").checked = pc; $("#f-bat").value = pb; $("#f-batn").value = pn; showFor(); }, $("#f-bat"), "change");
+    }
+    if (sug.ports && sug.ports.length && !$("#f-portbox").hidden && !ports.length) {
+      const pc = $("#f-portreq").checked;
+      ports = sug.ports.map(p => ({ ...p })); $("#f-portreq").checked = true; $("#f-porthint").textContent = "Filled in from the lookup. Check them against the back of the device."; showFor();
+      markSugg($("#f-portbox"), () => { ports = []; $("#f-portreq").checked = pc; $("#f-porthint").textContent = ""; showFor(); }, $("#f-portreq"), "change");
     }
     if (sug.poeBudget || sug.poeW || sug.channels) { set("#f-poeb", sug.poeBudget); set("#f-poew", sug.poeW); set("#f-chans", sug.channels); if ($("#f-netbox")) $("#f-netbox").open = true; }
     updateBar();
@@ -2067,6 +2305,8 @@ function editItem(it, isNew, auto){
     const n = { ...it, kind, name, department: $("#f-dept").value, category: $("#f-cat").value, brand: $("#f-brand").value.trim(), model: $("#f-model").value.trim(),
       locationId: resolveLoc("#f-loc", "#f-new"), barcode: $("#f-barcode").value.replace(/\s/g, ""), notes: $("#f-notes").value.trim() };
     delete n.photoBlob; delete n.kindLocked; delete n.example;
+    if ($("#f-portreq").checked && !$("#f-portbox").hidden) { normPorts(); n.ports = ports.filter(p => p.n > 0 || num(p.i) + num(p.o) > 0).map(p => ({ ...p })); } else delete n.ports;
+    if (n.ports && !n.ports.length) delete n.ports;
     if (kind === "tool") {
       const nz = v => v === "" ? null : num(v);
       Object.assign(n, { qty: Math.max(1, Math.round(num($("#f-qty").value)) || 1),
@@ -2199,6 +2439,8 @@ $("#shelf").addEventListener("click", e => {
 });
 $("#answer").addEventListener("click", e => { if (e.target.closest("[data-act=addFromSearch]")) $("#addBtn").click(); });
 document.querySelector(".summary").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (!b) return; S.f = S.f === b.dataset.f ? "all" : b.dataset.f; renderGarage(); });
+$("#portSel").addEventListener("change", e => { S.port = e.target.value; renderGarage(); });
+$("#portRow").addEventListener("click", e => { if (e.target.closest("[data-portclear]")) { S.port = ""; renderGarage(); } });
 $("#depts").addEventListener("click", e => { const b = e.target.closest("[data-dept]"); if (!b) return; S.dept = b.dataset.dept; S.cat = "All"; renderGarage(); });
 $("#cats").addEventListener("click", e => { const b = e.target.closest("[data-cat]"); if (!b) return; S.cat = b.dataset.cat; renderGarage(); });
 $("#q").addEventListener("input", e => { S.q = e.target.value; renderGarage(); });
@@ -3544,7 +3786,8 @@ If you recognise the exact product, describe it. If you don't recognise it, or i
 Choose department and category ONLY from this list (format "Department > Category"):
 ${TAX_LINES}
 Reply with only JSON:
-{"known": true, "name": "short name a person would use, without the model number, e.g. 'Dual-band Wi-Fi router', 'Digital voice recorder', '65\\" OLED TV'", "brand": "the maker", "model": "the model number as the maker writes it", "department": "...", "category": "...", "kind": "tool" or "supply", "format": "for games and movies: disc, cart, digital or code; otherwise null", "platform": "for games and consoles, one of: ${PLATFORMS.map(p => p.id + " (" + p.name + ")").join(", ")}; otherwise null", "battery": "if it takes replaceable batteries, one of: ${BATTERIES.filter(b => b !== "Other" && b !== "Built-in rechargeable").join(", ")}; 'Built-in rechargeable' if its battery is built in; null if it has none or you are not sure", "batteryQty": "how many replaceable batteries it takes, as a number, or null", "poeBudget": "total PoE power budget in watts if it is a PoE switch or PoE recorder, or null", "poeW": "watts it draws if it is powered over PoE, or null", "channels": "number of camera channels if it is a camera recorder (NVR/DVR), or null"}
+{"known": true, "name": "short name a person would use, without the model number, e.g. 'Dual-band Wi-Fi router', 'Digital voice recorder', '65\\" OLED TV'", "brand": "the maker", "model": "the model number as the maker writes it", "department": "...", "category": "...", "kind": "tool" or "supply", "format": "for games and movies: disc, cart, digital or code; otherwise null", "platform": "for games and consoles, one of: ${PLATFORMS.map(p => p.id + " (" + p.name + ")").join(", ")}; otherwise null", "battery": "if it takes replaceable batteries, one of: ${BATTERIES.filter(b => b !== "Other" && b !== "Built-in rechargeable").join(", ")}; 'Built-in rechargeable' if its battery is built in; null if it has none or you are not sure", "batteryQty": "how many replaceable batteries it takes, as a number, or null", "poeBudget": "total PoE power budget in watts if it is a PoE switch or PoE recorder, or null", "poeW": "watts it draws if it is powered over PoE, or null", "channels": "number of camera channels if it is a camera recorder (NVR/DVR), or null", "ports": [{"type": "one of: ${PORT_TYPES.map(p => p.id + " (" + p.label + ")").join(", ")}", "in": "inputs of this type, for video and audio ports", "out": "outputs of this type, for video and audio ports", "count": "how many, for every other kind of port"}]}
+List the ports only if you know them for this model; otherwise use "ports": null.
 Use "supply" only for things that get used up or are kept as a stock count. Use null for anything you are not sure of.`);
   if (r && r.known !== false && !validCat(r.department, r.category)) { const g = guessCategory([r.name, r.category].join(" ")); if (g) Object.assign(r, { department: g.department, category: g.category }); }
   return r;
@@ -3867,6 +4110,15 @@ function identityToSug(r, code){
   if (validCat(r.department, r.category)) { out.department = r.department; out.category = r.category; }
   if (BATTERIES.includes(r.battery)) { out.battery = r.battery; if (num(r.batteryQty) > 0) out.batteryQty = Math.round(num(r.batteryQty)); }
   for (const k of ["poeBudget", "poeW", "channels"]) if (num(r[k]) > 0 && num(r[k]) < 5000) out[k] = num(r[k]);
+  if (Array.isArray(r.ports)) {
+    const cap = v => Math.max(0, Math.min(64, Math.round(num(v)))), sink = SINK_CATS.test(out.category || "");
+    const ps = r.ports.map(p => { const T = p && PORT[p.type]; if (!T) return null;
+      if (!T.dir) return { t: T.id, n: cap(p.count) || cap(p.in) + cap(p.out) };
+      const i = cap(p.in), o = cap(p.out), c = cap(p.count);
+      return i + o ? { t: T.id, i, o } : { t: T.id, i: sink ? c : 0, o: sink ? 0 : c }; }).filter(p => p && (p.n > 0 || num(p.i) + num(p.o) > 0));
+    const seen = new Set(); out.ports = ps.filter(p => !seen.has(p.t) && seen.add(p.t));
+    if (!out.ports.length) delete out.ports;
+  }
   if (PLAT[r.platform]) {
     out.platform = r.platform;
     if (out.department === "Video Games") { out.category = platGamesCat(r.platform); if (!out.format) out.format = PLAT[r.platform].fmt; }
