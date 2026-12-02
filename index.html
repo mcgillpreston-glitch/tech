@@ -327,6 +327,9 @@ details.netbox .form{padding-bottom:12px}
 .nc-edge.poe{stroke:var(--warn)}
 .nc-elbl{font:600 10px var(--mono);fill:var(--muted);paint-order:stroke;stroke:var(--surface);stroke-width:4px}
 .nc-elbl.wifi{fill:var(--accent)} .nc-elbl.poe{fill:var(--warn)}
+.nc-edge.zwave{stroke:var(--ok);stroke-width:2.5;stroke-dasharray:1 6;stroke-linecap:round}
+.nc-edge.bt{stroke:var(--loan);stroke-dasharray:11 4}
+.nc-elbl.zwave{fill:var(--ok)} .nc-elbl.bt{fill:var(--loan)}
 .nc-node{cursor:pointer}
 .nc-box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
 .nc-node:hover .nc-box,.nc-node:focus-visible .nc-box{stroke:var(--accent);stroke-width:2.5}
@@ -341,6 +344,7 @@ details.netbox .form{padding-bottom:12px}
 .nc-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0 0}
 .nc-legend i{display:inline-block;width:22px;height:0;border-top:2px solid var(--muted);vertical-align:middle;margin-right:5px}
 .nc-legend i.wifi{border-top:2px dashed var(--accent)} .nc-legend i.poe{border-top-color:var(--warn)}
+.nc-legend i.zwave{border-top:3px dotted var(--ok)} .nc-legend i.bt{border-top:2px dashed var(--loan);width:28px}
 /* Room filter and players */
 .rfilter{display:flex;gap:8px;margin:0 0 8px}
 .rfilter input{flex:1}
@@ -1252,7 +1256,7 @@ function portFacts(it, add){
   if (from.length) add("Takes from", list(from));
 }
 S.port = "";
-function searchText(it){ return [it.name, it.brand, it.model, it.code, it.barcode, it.category, it.department, locName(it.locationId), (S.locs[it.locationId] || {}).room, it.notes, it.serial, it.ip, it.mac, it.host, it.firmware, it.format && GAME_FORMATS[it.format], platName(it.platform), it.battery, it.loan && it.loan.to,
+function searchText(it){ return [it.name, it.brand, it.model, it.code, it.barcode, it.category, it.department, locName(it.locationId), (S.locs[it.locationId] || {}).room, it.notes, it.serial, it.ip, it.mac, it.host, it.firmware, it.format && GAME_FORMATS[it.format], platName(it.platform), it.battery, it.loan && it.loan.to, it.bt ? "bluetooth" : "", it.zwave ? "z-wave zwave" : "",
   ...(isPlug(it) ? plugTypes(it) : portsOf(it).map(p => p.t)).filter(t => PORT[t].group !== "Power").map(t => PORT[t].short)].join(" ").toLowerCase(); }
 function matches(it, q){
   if (!q) return true;
@@ -1367,6 +1371,30 @@ const onWifi = d => d.link === "wifi";
 /* Devices that give out Wi-Fi: routers, gateways, mesh units and access points (or anything named that way). */
 const isWifiSource = d => isDevice(d) && (/Routers & Gateways|Mesh Wi-Fi & Access Points/.test(d.category || "") || /wi-?fi|wireless|access point|\bmesh\b/i.test([d.name, d.model].join(" ")) && /^Networking/.test(d.department || ""));
 const childrenOf = id => Object.values(S.items).filter(i => live(i) && i.uplink === id).sort((a, b) => (parseInt(a.port) || 999) - (parseInt(b.port) || 999) || a.name.localeCompare(b.name));
+/* Other ways a device talks besides a cable or Wi-Fi. Each is a tick box under Network & power, with an optional "which device" link. */
+const RADIOS = [
+  { k: "bt", to: "btPair", name: "Bluetooth", ask: "Bluetooth: paired with (optional)", none: "— not set", group: "Phones, computers, consoles & TVs", mine: "paired with", theirs: n => `${n} paired with it`,
+    likely: d => /^(Phones|Tablets|Desktops|Laptops|Servers & Mini PCs|TVs|Streaming Devices|AV Receivers & Amps|Soundbars)$/.test(d.category || "") || d.department === "Gaming" && CONSOLE_CATS.includes(d.category) },
+  { k: "zwave", to: "zwHub", name: "Z-Wave", ask: "Z-Wave hub (optional)", none: "— not set, or this is the hub", group: "Hubs", mine: "through", theirs: n => `hub for ${n}`,
+    likely: d => /Hubs & Bridges/.test(d.category || "") || d.category !== "Docks & Hubs" && /\b(hub|bridge|z-?stick|smartthings|hubitat|home ?assistant|homeseer|base station|alarm panel)\b/i.test([d.name, d.model].join(" ")) || Object.values(S.items).some(i => i.zwave && i.zwHub === d.id) },
+];
+const VIA = { wifi: "Wi-Fi", zwave: "Z-Wave", bt: "Bluetooth" };
+const radioPeer = (d, r) => d[r.k] && d[r.to] && d[r.to] !== d.id && S.items[d[r.to]] || null;
+const radioKids = (id, r) => Object.values(S.items).filter(i => live(i) && i.id !== id && i[r.k] && i[r.to] === id).sort((a, b) => a.name.localeCompare(b.name));
+/* Where a device hangs in "How it's connected": its cable or Wi-Fi link if it has one, else its Z-Wave hub, else what it's paired with.
+   (PoE budgets, port clashes and the loop check keep using the cable / Wi-Fi link only.) */
+function netParent(d){
+  if (d.uplink && S.items[d.uplink]) return { id: d.uplink, via: onWifi(d) ? "wifi" : "wired" };
+  const r = [RADIOS[1], RADIOS[0]].find(r => radioPeer(d, r));
+  return r ? { id: d[r.to], via: r.k } : null;
+}
+const netKids = id => Object.values(S.items).filter(i => live(i) && i.id !== id && (netParent(i) || {}).id === id).sort((a, b) => (parseInt(a.port) || 999) - (parseInt(b.port) || 999) || a.name.localeCompare(b.name));
+function radioOptions(r, sel, selfId){
+  const all = Object.values(S.items).filter(d => isDevice(d) && d.id !== selfId && (d.status !== "retired" || d.id === sel)).sort((a, b) => a.name.localeCompare(b.name));
+  const opt = d => `<option value="${esc(d.id)}" ${d.id === sel ? "selected" : ""}>${esc(d.name)}</option>`;
+  const top = all.filter(r.likely), rest = all.filter(d => !top.includes(d));
+  return `<option value="">${esc(r.none)}</option>` + (top.length && rest.length ? `<optgroup label="${esc(r.group)}">${top.map(opt).join("")}</optgroup><optgroup label="Other devices">${rest.map(opt).join("")}</optgroup>` : all.map(opt).join(""));
+}
 const camerasOn = id => Object.values(S.items).filter(i => live(i) && i.nvr === id).sort((a, b) => (parseInt(a.channel) || 999) - (parseInt(b.channel) || 999) || a.name.localeCompare(b.name));
 const poeUse = id => +childrenOf(id).filter(c => !onWifi(c)).reduce((t, c) => t + num(c.poeW), 0).toFixed(1);
 const isNvr = it => /NVR/.test(it.category || "") || num(it.channels) > 0;
@@ -1427,6 +1455,11 @@ function netFacts(it, add){
   const wired = kids.filter(k => !onWifi(k)), wifi = kids.filter(onWifi);
   if (wired.length) add("Plugged in here", wired.map(k => `${itemLink(k)}${k.port ? ` <span class="hint">(port ${esc(k.port)})</span>` : ""}`).join(", "));
   if (wifi.length) add("On its Wi-Fi", `${wifi.length}: ` + wifi.map(k => itemLink(k)).join(", "));
+  for (const r of RADIOS) {
+    const peer = radioPeer(it, r), ks = radioKids(it.id, r).filter(k => !peer || k.id !== peer.id);
+    if (!it[r.k] && !ks.length) continue;
+    add(r.name, [peer && `${r.mine} ${itemLink(peer)}`, ks.length && `${r.theirs(ks.length)}: ${ks.map(k => itemLink(k)).join(", ")}`].filter(Boolean).join("<br>") || "Yes");
+  }
   const nvr = S.items[it.nvr];
   if (nvr) add("Recorded by", `${itemLink(nvr)}${it.channel ? ` · channel ${esc(it.channel)}` : ""}`);
   if (isNvr(it)) { const cams = camerasOn(it.id); add("Cameras", `${cams.length}${num(it.channels) ? ` of ${num(it.channels)} channels` : ""}${cams.length ? ": " + cams.map(c => `${itemLink(c)}${c.channel ? ` <span class="hint">(ch ${esc(c.channel)})</span>` : ""}`).join(", ") : ""}`); }
@@ -1516,7 +1549,7 @@ function netChartHTML(netDevs, roots, inNet){
   const place = (d, depth) => {
     if (seen.has(d.id)) return null; seen.add(d.id);
     maxDepth = Math.max(maxDepth, depth);
-    const kids = childrenOf(d.id).filter(k => inNet.has(k.id) && !seen.has(k.id));
+    const kids = netKids(d.id).filter(k => inNet.has(k.id) && !seen.has(k.id));
     const ys = kids.map(k => { const y = place(k, depth + 1); if (y != null) edges.push([d, k]); return y; }).filter(y => y != null);
     const y = ys.length ? (ys[0] + ys[ys.length - 1]) / 2 : row++;
     pos[d.id] = { x: PAD + (depth + off) * (W + GX), y: PAD + y * ROW, d };
@@ -1536,9 +1569,9 @@ function netChartHTML(netDevs, roots, inNet){
   /* links */
   for (const [a, b] of edges) {
     const p = pos[a.id], q = pos[b.id], x1 = p.x + W, y1 = p.y + H / 2, x2 = q.x, y2 = q.y + H / 2, mx = (x1 + x2) / 2;
-    const wifi = onWifi(b), poe = !wifi && num(b.poeW) > 0, cls = wifi ? "wifi" : poe ? "poe" : "";
+    const via = (netParent(b) || {}).via, wifi = !!VIA[via], poe = via === "wired" && num(b.poeW) > 0, cls = wifi ? via : poe ? "poe" : "";
     g += `<path class="nc-edge ${cls}" d="M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}"/>`;
-    const lbl = wifi ? "Wi-Fi" : [b.port ? "p" + b.port : "", poe ? num(b.poeW) + "W" : ""].filter(Boolean).join(" · ");
+    const lbl = via === "bt" ? "BT" : wifi ? VIA[via] : [b.port ? "p" + b.port : "", poe ? num(b.poeW) + "W" : ""].filter(Boolean).join(" · ");
     if (lbl) g += `<text class="nc-elbl ${cls}" x="${x2 - 4}" y="${y2 - 5}" text-anchor="end">${esc(lbl)}</text>`;
   }
   /* devices */
@@ -1551,25 +1584,26 @@ function netChartHTML(netDevs, roots, inNet){
       <text class="nc-name" x="${x + 46}" y="${y + (d.ip ? 21 : 29)}">${esc(fit(d.name, 19))}</text>
       ${d.ip ? `<text class="nc-ip" x="${x + 46}" y="${y + 37}">${esc(d.ip)}</text>` : ""}</g>`;
   }
-  const fitOn = S.netFit === "1";
+  const fitOn = S.netFit === "1", vias = new Set(edges.map(([, b]) => (netParent(b) || {}).via));
   return `<div class="netchart${fitOn ? " fit" : ""}"><svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Network chart">${g}</svg></div>
-    <div class="nc-legend"><span><i></i>Cable</span><span><i class="wifi"></i>Wi-Fi</span><span><i class="poe"></i>PoE power</span><span>Tap a device to open it${fitOn ? "" : " · swipe sideways for more"}</span><button class="link" data-nfit="1">${fitOn ? "Actual size" : "Fit to screen"}</button></div>`;
+    <div class="nc-legend"><span><i></i>Cable</span><span><i class="wifi"></i>Wi-Fi</span><span><i class="poe"></i>PoE power</span>${vias.has("zwave") ? `<span><i class="zwave"></i>Z-Wave</span>` : ""}${vias.has("bt") ? `<span><i class="bt"></i>Bluetooth</span>` : ""}<span>Tap a device to open it${fitOn ? "" : " · swipe sideways for more"}</span><button class="link" data-nfit="1">${fitOn ? "Actual size" : "Fit to screen"}</button></div>`;
 }
 function renderNet(){
   const devs = Object.values(S.items).filter(live);
-  const netDevs = devs.filter(d => d.ip || d.mac || d.uplink || d.host || num(d.poeBudget) || childrenOf(d.id).length || camerasOn(d.id).length);
+  const netDevs = devs.filter(d => d.ip || d.mac || d.uplink || d.host || num(d.poeBudget) || netParent(d) || netKids(d.id).length || camerasOn(d.id).length);
   const { list } = netIssues();
   let h = "";
   if (list.length) h += `<div class="netsec"><h3>Needs fixing</h3>${list.map(x => `<button class="issue ${x.sev === "warn" ? "warn" : ""}" data-open="${esc(x.ids[0])}"><i>!</i><span>${esc(x.t)}</span></button>`).join("")}</div>`;
   if (netDevs.length) {
     const inNet = new Set(netDevs.map(d => d.id)), seen = new Set();
-    const roots = netDevs.filter(d => !d.uplink || !inNet.has(d.uplink)).sort((a, b) => childrenOf(b.id).length - childrenOf(a.id).length || a.name.localeCompare(b.name));
+    const kidCount = Object.fromEntries(netDevs.map(d => [d.id, netKids(d.id).length]));
+    const roots = netDevs.filter(d => { const p = netParent(d); return !p || !inNet.has(p.id); }).sort((a, b) => kidCount[b.id] - kidCount[a.id] || a.name.localeCompare(b.name));
     const rows = [];
     const walk = (d, prefix, last, depth) => {
       if (seen.has(d.id)) return; seen.add(d.id);
-      const branch = depth ? prefix + (last ? "└─ " : "├─ ") : "";
-      rows.push(`<button class="node" data-open="${esc(d.id)}"><span class="nm">${branch ? `<span class="branch">${branch}</span>` : ""}<b>${esc(d.name)}</b>${depth && onWifi(d) ? `<span class="pill net">Wi-Fi</span>` : d.port && depth ? `<span class="hint">port ${esc(d.port)}</span>` : ""}${num(d.poeW) ? `<span class="pill net">${num(d.poeW)} W</span>` : ""}</span><span class="addr">${esc(d.ip || "")}</span></button>`);
-      const kids = childrenOf(d.id).filter(k => inNet.has(k.id));
+      const branch = depth ? prefix + (last ? "└─ " : "├─ ") : "", via = depth ? VIA[(netParent(d) || {}).via] : "";
+      rows.push(`<button class="node" data-open="${esc(d.id)}"><span class="nm">${branch ? `<span class="branch">${branch}</span>` : ""}<b>${esc(d.name)}</b>${via ? `<span class="pill net">${via}</span>` : d.port && depth ? `<span class="hint">port ${esc(d.port)}</span>` : ""}${num(d.poeW) ? `<span class="pill net">${num(d.poeW)} W</span>` : ""}</span><span class="addr">${esc(d.ip || "")}</span></button>`);
+      const kids = netKids(d.id).filter(k => inNet.has(k.id));
       kids.forEach((k, i) => walk(k, depth ? prefix + (last ? "   " : "│  ") : "", i === kids.length - 1, depth + 1));
     };
     roots.forEach(r => walk(r, "", true, 0));
@@ -1911,7 +1945,7 @@ function editItem(it, isNew, auto){
         <label>Store<input type="text" id="f-tstore" value="${esc(p.store || "")}" placeholder="e.g. Lowe's"></label>
         <label data-only="device">Warranty until<input type="date" id="f-warranty" value="${esc(it.warrantyUntil || "")}"></label>
         <label class="full" data-only="device">Manual or support link<input type="url" id="f-manual" value="${esc(it.manualUrl || "")}" placeholder="https://"></label>
-        <details class="full netbox" data-only="device" id="f-netbox" ${auto && auto.net || it.ip || it.mac || it.uplink || it.poeW || it.poeBudget || it.channels || it.nvr || /^(Networking|Security Cameras)/.test(it.department) ? "open" : ""}>
+        <details class="full netbox" data-only="device" id="f-netbox" ${auto && auto.net || it.ip || it.mac || it.uplink || it.poeW || it.poeBudget || it.channels || it.nvr || it.bt || it.zwave || /^(Networking|Security Cameras)/.test(it.department) ? "open" : ""}>
           <summary>Network &amp; power</summary>
           <div class="form">
             <label>IP address<input type="text" id="f-ip" class="mono" inputmode="decimal" value="${esc(it.ip || "")}" placeholder="192.168.1.20"></label>
@@ -1921,13 +1955,15 @@ function editItem(it, isNew, auto){
             <label>Connection<select id="f-link"><option value="wired" ${onWifi(it) ? "" : "selected"}>Wired (Ethernet)</option><option value="wifi" ${onWifi(it) ? "selected" : ""}>Wi-Fi</option></select></label>
             <label><span id="f-uplbl">${onWifi(it) ? "Wi-Fi from" : "Plugged into"}</span><select id="f-uplink">${deviceOptions(it.uplink, it.id, false, onWifi(it))}</select></label>
             <label data-wired>Port<input type="text" id="f-port" value="${esc(it.port || "")}" placeholder="e.g. 3"></label>
-            <label data-wifi>Wi-Fi network (optional)<input type="text" id="f-ssid" value="${esc(it.ssid || "")}" placeholder="network name" autocapitalize="off"></label>
+            <label class="full" data-wifi>Wi-Fi network (optional)<input type="text" id="f-ssid" value="${esc(it.ssid || "")}" placeholder="network name" autocapitalize="off"></label>
             <label data-wired>PoE it draws (W)<input type="number" id="f-poew" min="0" step="0.1" inputmode="decimal" value="${esc(it.poeW ?? "")}" placeholder="powered by PoE"></label>
+            ${RADIOS.map(r => `<label class="check"><input type="checkbox" id="f-r-${r.k}" ${it[r.k] ? "checked" : ""}> ${r.name}</label>`).join("")}
+            ${RADIOS.map(r => `<label class="full" data-radio="${r.k}">${r.ask}<select id="f-rto-${r.k}">${radioOptions(r, it[r.k] ? it[r.to] : "", it.id)}</select></label>`).join("")}
             <label>PoE budget (W)<input type="number" id="f-poeb" min="0" step="1" inputmode="decimal" value="${esc(it.poeBudget ?? "")}" placeholder="switches, NVRs"></label>
             <label>Recorded by<select id="f-nvr">${deviceOptions(it.nvr, it.id, true)}</select></label>
             <label>NVR channel<input type="text" id="f-chan" inputmode="numeric" value="${esc(it.channel || "")}" placeholder="cameras"></label>
             <label>Camera channels<input type="number" id="f-chans" min="0" step="1" inputmode="numeric" value="${esc(it.channels ?? "")}" placeholder="NVRs only"></label>
-            <p class="hint" style="margin:0;align-self:end">Leave anything blank that doesn't apply.</p>
+            <p class="hint" style="margin:0;grid-column:1/-1">Leave anything blank that doesn't apply.</p>
           </div>
         </details>
       </div>
@@ -2035,6 +2071,9 @@ function editItem(it, isNew, auto){
     showLink();
   };
   showLink();
+  const showRadios = () => RADIOS.forEach(r => { $("#f-rto-" + r.k).closest("label").hidden = !$("#f-r-" + r.k).checked; });
+  RADIOS.forEach(r => $("#f-r-" + r.k).onchange = showRadios);
+  showRadios();
   $("#f-gtype").onchange = () => { showFor(); presetBattery(); showFor(); };
   $("#f-portreq").onchange = () => { if ($("#f-portreq").checked) presetPorts(); showFor(); };
   $("#f-ports").addEventListener("click", e => {
@@ -2323,6 +2362,11 @@ function editItem(it, isNew, auto){
         link: $("#f-link").value === "wifi" ? "wifi" : "", ssid: $("#f-link").value === "wifi" ? $("#f-ssid").value.trim() : "",
         uplink: $("#f-uplink").value, port: $("#f-link").value === "wifi" ? "" : $("#f-port").value.trim(), poeW: $("#f-link").value === "wifi" ? null : nz($("#f-poew").value), poeBudget: nz($("#f-poeb").value),
         nvr: $("#f-nvr").value, channel: $("#f-chan").value.trim(), channels: nz($("#f-chans").value) });
+      for (const r of RADIOS) {
+        const to = $("#f-rto-" + r.k).value;
+        if (!isGame(n) && $("#f-r-" + r.k).checked) { n[r.k] = true; if (to) n[r.to] = to; else delete n[r.to]; }
+        else { delete n[r.k]; delete n[r.to]; }
+      }
       if (n.ip && ipNum(n.ip) == null) { $("#f-netbox").open = true; $("#f-ip").focus(); toast("That IP address doesn't look right (like 192.168.1.20)"); return null; }
       n.status = n.status || "available";
     } else {
