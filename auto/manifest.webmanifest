@@ -1,0 +1,15 @@
+{
+  "name": "Auto Log",
+  "short_name": "Auto Log",
+  "description": "Vehicle log: miles, health, oil changes, pending and upcoming service, tires, and service records with invoice photos.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1216",
+  "theme_color": "#1c46b8",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

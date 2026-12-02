@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Home Base</title>
+<meta name="description" content="One page for the household apps: Home Stock, Garage Stock, Tech Stock and Auto Log.">
+<meta name="theme-color" content="#f1f2f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Home Base">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=Barlow+Semi+Condensed:wght@700;800&family=IBM+Plex+Sans+Condensed:wght@700&family=Saira+Semi+Condensed:wght@700&display=swap">
+<style>
+/* The page itself stays neutral; each tile wears its own app's colour and lettering. */
+:root{
+  --bg:#f1f2f3; --surface:#ffffff; --sunk:#e3e6e9; --line:#cfd4da; --ink:#15181c; --muted:#5c6570;
+  --warn:#8f5b00; --warn-soft:#f7e7c6; --bad:#b0302a; --bad-soft:#f6d9d6; --loan:#2b5fa8; --loan-soft:#dbe5f6;
+  --home:#1d6b57; --garage:#a63d1c; --tech:#0a6c74; --auto:#1c46b8;
+  --body:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#111315; --surface:#191c20; --sunk:#23272c; --line:#2c3238; --ink:#e9ecef; --muted:#929aa4;
+  --warn:#f0b04e; --warn-soft:#382a12; --bad:#f2847a; --bad-soft:#3d1d1a; --loan:#86aef0; --loan-soft:#1b2940;
+  --home:#5cc0a2; --garage:#ec7f57; --tech:#3fc1c9; --auto:#8fb0ff; color-scheme:dark}}
+*{box-sizing:border-box}
+:root{padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.wrap{max-width:860px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(28px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+h1{font-size:30px;font-weight:800;letter-spacing:-.01em;margin:0;line-height:1.05}
+.date{color:var(--muted);margin:4px 0 0}
+h2{font-size:15px;font-weight:700;margin:24px 0 8px}
+.hint{font-size:13px;color:var(--muted);margin:0}
+
+.tiles{display:grid;grid-template-columns:1fr;gap:12px;margin-top:18px}
+@media (min-width:700px){.tiles{grid-template-columns:1fr 1fr}}
+.tile{--a:var(--ink);display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--line);border-left:7px solid var(--a);border-radius:16px;padding:14px 16px 14px 14px;color:var(--ink);text-decoration:none;min-width:0}
+.tile:hover{border-color:var(--a)}
+.tile:focus-visible{outline-color:var(--a)}
+.tname{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:27px;line-height:1;text-transform:uppercase}
+.tname .open{font:700 13px var(--body);text-transform:none;letter-spacing:0;color:var(--a);white-space:nowrap}
+.tdesc{color:var(--muted);font-size:14px}
+.t-home{--a:var(--home)} .t-home .tname,.t-home .cells b{font-family:"Archivo","Arial Narrow",system-ui,sans-serif;font-stretch:78%;font-weight:800}
+.t-garage{--a:var(--garage)} .t-garage .tname,.t-garage .cells b{font-family:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;font-weight:800}
+.t-tech{--a:var(--tech)} .t-tech .tname,.t-tech .cells b{font-family:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700}
+.t-auto{--a:var(--auto)} .t-auto .tname,.t-auto .cells b{font-family:"Saira Semi Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700}
+.t-home .tname{letter-spacing:.01em} .t-garage .tname{letter-spacing:.02em} .t-tech .tname,.t-auto .tname{letter-spacing:.03em}
+/* the little mark each app carries beside its name */
+.mark{display:inline-block;flex:none;margin-right:9px}
+.t-garage .mark{width:22px;height:14px;background:repeating-linear-gradient(-45deg,#f2c230 0 4px,var(--ink) 4px 8px);border-radius:2px}
+.t-tech .mark{width:10px;height:10px;border-radius:50%;background:#36d27a;box-shadow:0 0 0 3px color-mix(in srgb,#36d27a 22%,transparent)}
+.t-auto .mark{width:20px;height:13px;border-block:4px solid #e0a800}
+.t-home .mark{width:20px;height:14px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 7px,transparent 7px 9px)}
+.cells{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+.cells span{background:var(--bg);border-radius:10px;padding:8px 8px 7px;font-size:12px;line-height:1.2;color:var(--muted);min-width:0}
+.cells b{display:block;font-size:24px;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;margin-bottom:3px}
+.cells .warn b{color:var(--warn)} .cells .bad b{color:var(--bad)} .cells .loan b{color:var(--loan)}
+.tnote{font-size:13px;color:var(--muted);margin-top:4px}
+
+.alerts{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.alert{display:grid;grid-template-columns:10px 1fr auto;gap:10px;align-items:center;padding:11px 14px;color:var(--ink);text-decoration:none;border-top:1px solid var(--line)}
+.alert:first-child{border-top:0}
+.alert i{width:10px;height:10px;border-radius:50%;background:var(--a)}
+.alert small{display:block;color:var(--muted);font-size:12.5px}
+.alert .tag{font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;white-space:nowrap;background:var(--warn-soft);color:var(--warn)}
+.alert .tag.bad{background:var(--bad-soft);color:var(--bad)}
+.alert:hover{background:var(--bg)}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.panel p{margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:0;border-radius:10px;padding:10px 15px;font-weight:700;background:var(--ink);color:var(--bg)}
+.btn.ghost{background:var(--sunk);color:var(--ink)}
+input[type=password],input[type=text]{flex:1;min-width:160px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom,0px));z-index:10;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:14px;max-width:calc(100% - 32px)}
+@media (max-width:360px){.tname{font-size:23px}.cells b{font-size:20px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Home Base</h1>
+  <p class="date" id="date"></p>
+
+  <section id="lock" hidden>
+    <h2>Unlock this device</h2>
+    <div class="panel">
+      <p>Your lists are private. Enter the household key once and all four apps open on this device without asking again.</p>
+      <div class="row"><input type="password" id="key" autocomplete="off" placeholder="Household key (gs_…)" aria-label="Household key"><button class="btn" id="unlock">Unlock</button></div>
+      <p class="hint" id="lockmsg" style="margin-top:8px;min-height:1.3em"></p>
+    </div>
+  </section>
+
+  <nav class="tiles" id="tiles" aria-label="Apps"></nav>
+  <p class="hint" style="margin-top:10px">The numbers come from the last time each app was open on this device.</p>
+
+  <section id="needs" hidden>
+    <h2>Needs attention</h2>
+    <div class="alerts" id="alerts"></div>
+  </section>
+
+
+  <section id="share" hidden>
+    <h2>Another phone, tablet or computer</h2>
+    <div class="panel">
+      <p>Copy the setup link and open it once on the other device. It unlocks all four apps there. Anyone with the link can see and change your lists, so only share it with your household.</p>
+      <div class="row"><button class="btn" id="copy">Copy the setup link</button></div>
+      <p class="hint" id="sharemsg" style="margin-top:8px"></p>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+/* Home Base: one page for the household apps. It only reads what each app has already saved in this browser
+   (they share one web address, so they share storage), and never talks to the online storage except to check a key. */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+const read = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch(e){ return null; } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const daysUntil = iso => Math.round((new Date(iso + "T12:00:00") - new Date(today() + "T12:00:00")) / 864e5);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+let tt; function toast(m){ const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 3200); }
+
+/* Address of the Cloudflare storage worker the apps share. Not secret: nothing can be read or changed there without the household key, which is never in this code. */
+const CLOUD = "https://garage-photos.prestonmcgill.workers.dev";
+const APPS = [
+  { id:"home", name:"Home Stock", href:"/shopping/", cfg:"homestock.cfg", sync:"homestock.sync", desc:"Pantry, fridge and household supplies, with the shopping list", stats: homeStats },
+  { id:"garage", name:"Garage Stock", href:"/garage/", cfg:"garagestock.cfg", sync:"garagestock.sync", desc:"Tools and shop supplies, where they live and who has them", stats: () => shelfStats("garagestock.v1", "/garage/", "tool") },
+  { id:"tech", name:"Tech Stock", href:"/tech/", cfg:"techstock.cfg", sync:"techstock.sync", desc:"Network gear, cameras, computers, consoles, games and A/V", stats: () => shelfStats("techstock.v1", "/tech/", "device") },
+  { id:"auto", name:"Auto Log", href:"/tech/auto/", cfg:"autolog.cfg", sync:"autolog.sync", desc:"Vehicles: miles, health, oil changes, tires and service records", stats: autoStats },
+];
+
+/* ----- what each app has on this device ----- */
+function homeStats(){
+  const d = read("homestock.v1"); if (!d || !d.items) return null;
+  const items = Object.values(d.items).filter(i => !i.example);
+  if (!items.length) return { note: Object.keys(d.items).length ? "Only the sample items so far." : "Nothing in it yet." };
+  const out = items.filter(i => num(i.amount) <= 0).length, low = items.filter(i => num(i.amount) > 0 && num(i.amount) <= num(i.threshold)).length;
+  return { cells: [[items.length, "items"], [low, "running low", "warn"], [out, "used up", "bad"]],
+    alerts: [out && { t: `${plural(out, "item")} used up`, sev:1, href:"/shopping/" }, low && { t: `${plural(low, "item")} running low`, sev:1, href:"/shopping/" }] };
+}
+function shelfStats(key, href, thing){
+  const d = read(key); if (!d || !d.items) return null;
+  const items = Object.values(d.items).filter(i => !i.example);
+  if (!items.length) return { note: Object.keys(d.items).length ? "Only the sample items so far." : "Nothing in it yet." };
+  const tool = i => i.kind === "tool";
+  const out = items.filter(i => tool(i) && (i.status === "loaned" || i.status === "away")).length, attn = items.filter(i => tool(i) && (i.status === "repair" || i.status === "missing")).length;
+  const low = items.filter(i => !tool(i) && num(i.amount) <= num(i.threshold)).length, late = items.filter(i => i.status === "loaned" && i.loan && i.loan.due && i.loan.due < today()).length;
+  return { cells: [[items.length, "items"], [out, "out", "loan"], [attn, "repair or missing", "bad"], [low, "supplies low", "warn"]],
+    alerts: [late && { t: `${plural(late, "loaned " + thing)} overdue back`, sev:2, href: href + "#out" }, attn && { t: `${plural(attn, thing)} in for repair or missing`, sev:1, href },
+      low && { t: `${plural(low, "supply", "supplies")} running low`, sev:1, href: href + "#list" }] };
+}
+/* Auto Log leaves a short summary; whether something is due is worked out here, so it stays right as days pass. */
+function autoStats(){
+  const s = read("autolog.summary"); if (!s || !Array.isArray(s.cars)) return null;
+  if (!s.cars.length) return { note: "No vehicles added yet." };
+  let over = 0, soon = 0, pending = 0; const alerts = [];
+  for (const c of s.cars) {
+    const href = "/tech/auto/#car=" + encodeURIComponent(c.id);
+    for (const it of c.items || []) {
+      const mi = it.dueMi != null && c.miles != null ? it.dueMi - c.miles : null, days = it.dueDate ? daysUntil(it.dueDate) : null;
+      if (mi == null && days == null) continue;
+      const soonMi = Math.max(300, Math.min(1000, (it.mi || 0) * 0.1));
+      if ((mi != null && mi < 0) || (days != null && days < 0)) { over++; alerts.push({ t: `${c.name}: ${it.n.toLowerCase()} overdue${mi != null && mi < 0 ? ` by ${fmt(-mi)} mi` : ""}`, sev:2, href }); }
+      else if ((mi != null && mi <= soonMi) || (days != null && days <= 30)) { soon++; alerts.push({ t: `${c.name}: ${it.n.toLowerCase()} due ${mi != null && mi <= soonMi ? `in ${fmt(mi)} mi` : `in ${plural(days, "day")}`}`, sev:1, href }); }
+    }
+    pending += c.pending || 0;
+    if (c.urgent) alerts.push({ t: `${c.name}: ${plural(c.urgent, "urgent repair")} pending`, sev:2, href });
+    for (const f of c.flags || []) alerts.push({ t: `${c.name}: ${f.t.charAt(0).toLowerCase() + f.t.slice(1)}`, sev: f.sev, href });
+  }
+  return { cells: [[s.cars.length, s.cars.length === 1 ? "vehicle" : "vehicles"], [over, "overdue", "bad"], [soon, "due soon", "warn"], [pending, "pending", ""]], alerts };
+}
+
+/* ----- the household key: unlock once here, or arrive by the setup link, and every app on this device has it ----- */
+const cleanKey = v => String(v || "").replace(/[\s`'"​-‍⁠﻿]/g, "");
+const keyNow = () => { for (const a of APPS) { const c = read(a.cfg); if (c && c.cloudKey) return { k: c.cloudKey, u: c.cloudUrl || "" }; } return null; };
+/* Gives the key to apps that don't have one. Apps set to "this device only" are left alone unless everything is being set up at once. */
+function shareKey(k, u, all){
+  let n = 0;
+  for (const a of APPS) {
+    const c = read(a.cfg) || {};
+    if (c.cloudKey === k || ((c.cloudKey || c.localOnly) && !all)) continue;
+    c.cloudKey = k; if (u) c.cloudUrl = u; c.sync = true; delete c.localOnly; write(a.cfg, c);
+    write(a.sync, { ...(read(a.sync) || {}), version:0, everSynced:false }); n++;
+  }
+  return n;
+}
+function readSetupLink(){
+  const m = location.hash.match(/^#connect=([A-Za-z0-9+/=_-]+)/); if (!m) return false;
+  let ok = false;
+  try { const c = JSON.parse(atob(m[1])); if (c.k) { shareKey(c.k, c.u && c.u !== CLOUD ? c.u : "", true); ok = true; } } catch(e){}
+  history.replaceState(null, "", location.pathname + location.search);
+  return ok;
+}
+
+/* ----- draw ----- */
+function draw(){
+  $("#date").textContent = new Date().toLocaleDateString(undefined, { weekday:"long", month:"long", day:"numeric" });
+  const alerts = [];
+  $("#tiles").innerHTML = APPS.map(a => {
+    let s = null; try { s = a.stats(); } catch(e){}
+    for (const x of (s && s.alerts) || []) if (x) alerts.push({ ...x, app:a });
+    return `<a class="tile t-${a.id}" href="${a.href}">
+      <span class="tname"><span><span class="mark" aria-hidden="true"></span>${esc(a.name)}</span><span class="open">Open ›</span></span>
+      <span class="tdesc">${esc(a.desc)}</span>
+      ${s && s.cells ? `<span class="cells" style="grid-template-columns:repeat(${s.cells.length},1fr)">${s.cells.map(([n, l, c]) => `<span class="${n ? c || "" : ""}"><b>${n}</b>${esc(l)}</span>`).join("")}</span>`
+        : `<span class="tnote">${esc(s && s.note ? s.note : "Not opened on this device yet. Its numbers show here once it has been.")}</span>`}
+    </a>`;
+  }).join("");
+  alerts.sort((x, y) => y.sev - x.sev);
+  const shown = alerts.slice(0, 6), more = alerts.length - shown.length;
+  $("#needs").hidden = !alerts.length;
+  $("#alerts").innerHTML = shown.map(x => `<a class="alert t-${x.app.id}" href="${esc(x.href)}"><i aria-hidden="true"></i><span>${esc(x.t)}<small>${esc(x.app.name)}</small></span><span class="tag ${x.sev > 1 ? "bad" : ""}">${x.sev > 1 ? "Now" : "Soon"}</span></a>`).join("")
+    + (more > 0 ? `<span class="alert" style="grid-template-columns:1fr"><small>and ${more} more inside the apps</small></span>` : "");
+  const key = keyNow();
+  $("#lock").hidden = !!key; $("#share").hidden = !key;
+}
+const arrived = readSetupLink();
+{ const k = keyNow(); if (k && !arrived) shareKey(k.k, k.u, false); }
+draw();
+if (arrived) toast("This device is set up. Open any app.");
+window.addEventListener("pageshow", draw);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+
+$("#unlock").onclick = async () => {
+  const key = cleanKey($("#key").value), msg = t => $("#lockmsg").textContent = t;
+  if (!key) return $("#key").focus();
+  msg("Checking…");
+  try {
+    const j = await (await fetch(CLOUD + "/ping", { headers: { "Authorization": "Bearer " + key } })).json();
+    if (!j.auth) return msg("That key isn't right.");
+    shareKey(key, "", true); $("#key").value = ""; msg(""); draw(); toast("Unlocked. Open any app.");
+  } catch(e){ msg("Couldn't reach online storage. Check the internet connection."); }
+};
+$("#key").addEventListener("keydown", e => { if (e.key === "Enter") $("#unlock").click(); });
+$("#copy").onclick = async () => {
+  const k = keyNow(); if (!k) return;
+  const link = `${location.origin}${location.pathname}#connect=${btoa(JSON.stringify({ u: k.u || CLOUD, k: k.k }))}`;
+  try { await navigator.clipboard.writeText(link); toast("Setup link copied. Open it on the other device."); }
+  catch(e){ $("#sharemsg").innerHTML = `Copy this link: <input type="text" readonly value="${esc(link)}" style="width:100%;margin-top:6px" onfocus="this.select()">`; }
+};
+</script>
+</body>
+</html>
