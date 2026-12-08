@@ -177,6 +177,11 @@ textarea{min-height:64px;resize:vertical}
 .job.head{padding:6px 0;font-size:12.5px;color:var(--muted)}
 .job.head .num{font-family:var(--body);font-size:12.5px}
 .job.done .name{text-decoration:line-through;color:var(--muted);font-weight:400}
+.job .due{font-size:13px;color:var(--muted)}
+.jobtools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 8px}
+.jobtools input{grid-column:1/-1}
+.jobtools select{font-size:13.5px;padding:9px 8px}
+.wnname{font-family:var(--display);font-weight:700;font-size:23px;line-height:1.15;margin:4px 0 2px;text-wrap:balance}
 .rec{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;width:100%}
 .rec .amt{font-family:var(--mono);font-weight:700;font-size:14px;text-align:right;white-space:nowrap}
 .rec .clip{font-size:12px;color:var(--muted);text-align:right}
@@ -311,7 +316,8 @@ const CAR_SVG = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 23l3.40
 /* ---------- state & storage ---------- */
 const LS = "autolog.v1", CFG_KEY = "autolog.cfg", SUMMARY = "autolog.summary";
 const KINDS = ["cars", "recs", "todos"];
-const S = { cars:{}, recs:{}, todos:{}, deleted:{}, tab:"cars", car:null, rf:{ car:"", type:"", q:"" } };
+const S = { cars:{}, recs:{}, todos:{}, deleted:{}, tab:"cars", car:null, rf:{ car:"", type:"", q:"" }, pj:{ q:"", sort:"pri", show:"all", level:"" } };
+try { Object.assign(S.pj, JSON.parse(localStorage.getItem("autolog.jobview") || "{}"), { q:"" }); } catch(e){}
 let CFG = {}; try { CFG = JSON.parse(localStorage.getItem(CFG_KEY) || "{}"); } catch(e){}
 function saveCfg(){ try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch(e){} }
 /* The example vehicle and anything added to it: ids start with ex_, they never sync, and they go when a real vehicle is added. */
@@ -385,6 +391,10 @@ const intervalText = p => [p.mi ? `${fmtMi(p.mi)} miles` : "", p.mo ? plural(p.m
 const LIGHTS = [["cel","Check engine",2],["oil","Oil pressure",2],["batt","Battery / charging",2],["temp","Engine temperature",2],["brake","Brake",2],["abs","ABS",2],["airbag","Airbag",2],["tpms","Tire pressure",1],["maint","Maintenance required",1],["trac","Traction control",1]];
 const LIGHT = Object.fromEntries(LIGHTS.map(l => [l[0], l]));
 const PRI = { urgent:"Urgent", soon:"Soon", later:"Whenever" }, PRI_ORDER = { urgent:0, soon:1, later:2 };
+/* How hard a job is to do yourself. Until someone says, it's guessed from the time the job takes. */
+const DIFF = { easy:"Easy", medium:"Medium", hard:"Difficult" }, DIFF_ORDER = { easy:0, medium:1, hard:2 };
+const diffOf = t => DIFF[t.diff] ? t.diff : t.hrs == null ? "" : t.hrs <= 1 ? "easy" : t.hrs <= 3 ? "medium" : "hard";
+const normDiff = v => { const t = String(v || "").toLowerCase(); return /easy|simple|beginner/.test(t) ? "easy" : /med|moder|interm/.test(t) ? "medium" : /hard|diff|advanc|expert/.test(t) ? "hard" : ""; };
 
 function seedExample(){
   const t = today(), ago = n => addDays(t, -n), now = Date.now();
@@ -422,7 +432,7 @@ const fmtHrs = (h, total) => {
 const money0 = n => "$" + Math.round(n).toLocaleString("en-US");
 function projectStats(c){
   const all = todosOf(c.id), open = all.filter(t => !t.done);
-  return { all, open, done: all.length - open.length, hrs: open.reduce((t, x) => t + (x.hrs || 0), 0), cost: open.reduce((t, x) => t + (x.est || 0), 0), noEst: open.filter(x => x.hrs == null || x.est == null).length };
+  return { all, open, done: all.length - open.length, hrs: open.reduce((t, x) => t + (x.hrs || 0), 0), cost: open.reduce((t, x) => t + (x.est || 0), 0), noEst: open.filter(x => x.hrs == null || x.est == null).length, noDiff: open.filter(x => !DIFF[x.diff]).length };
 }
 const projectLine = st => !st.all.length ? "no jobs listed yet" : !st.open.length ? `all ${plural(st.all.length, "job")} done`
   : [plural(st.open.length, "job") + " left", st.hrs ? "about " + fmtHrs(st.hrs, true) : "", st.cost ? money0(st.cost) : ""].filter(Boolean).join(", ");
@@ -895,23 +905,42 @@ function oilHTML(c, oil){
 }
 function jobRow(t){
   const c = S.cars[t.carId], p = !t.done && t.svc && c ? (c.plan || []).find(x => x.type === t.svc) : null, d = p ? dueOf(c, p) : null;
-  const sub = [t.done ? "Done " + fmtDate(t.done) : t.pri === "urgent" ? "Urgent" : t.pri === "soon" ? "Soon" : "", d ? (d.state === "unknown" ? "Scheduled service" : dueText(d)) : "", t.note].filter(Boolean).join(" · ");
+  const sub = [t.done ? "Done " + fmtDate(t.done) : t.pri === "urgent" ? "Urgent" : t.pri === "soon" ? "Soon" : "", !t.done && diffOf(t) ? DIFF[diffOf(t)] : "", d ? (d.state === "unknown" ? "Scheduled service" : dueText(d)) : "", t.note].filter(Boolean).join(" · ");
   return `<div class="job${t.done ? " done" : ""}"><input type="checkbox" data-a="jobdone" data-id="${esc(t.id)}" ${t.done ? "checked" : ""} aria-label="Done: ${esc(t.text)}">
     <button class="main" data-a="todo" data-id="${esc(t.id)}"><span class="name">${esc(t.text)}</span>${sub ? `<br><span class="due">${esc(sub)}</span>` : ""}</button>
     <span class="num${t.hrs == null ? " none" : ""}">${t.hrs == null ? "–" : fmtHrs(t.hrs)}</span><span class="num${t.est == null ? " none" : ""}">${t.est == null ? "–" : money0(t.est)}</span></div>`;
+}
+/* Finding, sorting and narrowing the jobs. */
+const JOB_SORTS = [["pri", "Sort: urgent first"], ["name", "Sort: name"], ["time", "Sort: time, short to long"], ["timed", "Sort: time, long to short"], ["cost", "Sort: cost, low to high"], ["costd", "Sort: cost, high to low"], ["diff", "Sort: easiest first"]];
+const JOB_SHOWS = [["all", "Show: all jobs"], ["easy", "Show: easy"], ["medium", "Show: medium"], ["hard", "Show: difficult"], ["t1", "Show: 1 hour or less"], ["t3", "Show: 3 hours or less"], ["c50", "Show: $50 or less"], ["c150", "Show: $150 or less"], ["done", "Show: done"]];
+const jobToolsHTML = () => `<div class="jobtools"><input type="search" id="pj-q" placeholder="Find a job by name" aria-label="Find a job by name" value="${esc(S.pj.q)}">
+  <select id="pj-sort" aria-label="Sort the jobs">${JOB_SORTS.map(([k, n]) => `<option value="${k}" ${k === S.pj.sort ? "selected" : ""}>${n}</option>`).join("")}</select>
+  <select id="pj-show" aria-label="Which jobs to show">${JOB_SHOWS.map(([k, n]) => `<option value="${k}" ${k === S.pj.show ? "selected" : ""}>${n}</option>`).join("")}</select></div>`;
+function jobListHTML(c){
+  const st = projectStats(c), q = S.pj.q.trim().toLowerCase(), show = S.pj.show;
+  const keep = t => (!q || ((t.text || "") + " " + (t.note || "")).toLowerCase().includes(q)) && (DIFF[show] ? diffOf(t) === show
+    : show === "t1" ? t.hrs != null && t.hrs <= 1 : show === "t3" ? t.hrs != null && t.hrs <= 3 : show === "c50" ? t.est != null && t.est <= 50 : show === "c150" ? t.est != null && t.est <= 150 : show === "done" ? !!t.done : true);
+  const cmp = (f, dir) => (x, y) => { const m = f(x), n = f(y); return m == null ? (n == null ? 0 : 1) : n == null ? -1 : (m - n) * dir; };
+  const by = { name: (x, y) => (x.text || "").localeCompare(y.text || "", undefined, { sensitivity:"base" }), time: cmp(t => t.hrs, 1), timed: cmp(t => t.hrs, -1), cost: cmp(t => t.est, 1), costd: cmp(t => t.est, -1), diff: cmp(t => DIFF_ORDER[diffOf(t)], 1) }[S.pj.sort];
+  const order = xs => by ? [...xs].sort(by) : xs;
+  const open = order(st.open.filter(keep)), done = order(st.all.filter(t => t.done && keep(t))), shown = open.length + done.length;
+  const hrs = open.reduce((t, x) => t + (x.hrs || 0), 0), cost = open.reduce((t, x) => t + (x.est || 0), 0);
+  return `${q || (show !== "all" && JOB_SHOWS.some(x => x[0] === show)) ? `<p class="hint" style="margin:0 0 6px">${shown ? `Showing ${shown} of ${st.all.length}${open.length ? `: ${plural(open.length, "job")} to do, ${hrs ? "about " + fmtHrs(hrs, true) + ", " : ""}${money0(cost)}` : ""}.` : "No jobs match."} <button class="link" data-a="jobsall">Show all</button></p>` : ""}
+    ${shown ? `<div class="rows"><div class="job head"><span></span><span>Job</span><span class="num">DIY time</span><span class="num">Cost</span></div>${[...open, ...done].map(jobRow).join("")}</div>` : ""}`;
 }
 /* A project vehicle's job list: what's left, how long it should take to do yourself, and what it should cost. */
 function projectHTML(c){
   const st = projectStats(c), can = cloudOn(), notes = (c.issues || "").trim();
   return `<h3>Project<button class="link" data-a="addtodo">Add a job</button></h3>
-    ${st.all.length ? `<div class="totals" style="margin-bottom:8px"><div><b>${st.open.length}</b><span>${st.open.length === 1 ? "job" : "jobs"} left</span></div><div><b>${st.hrs ? fmtHrs(st.hrs, true) : "–"}</b><span>DIY time left</span></div><div><b>${st.cost ? money0(st.cost) : "–"}</b><span>cost left</span></div></div>
+    ${st.all.length ? `<div class="totals" style="margin-bottom:8px"><div><b>${st.open.length}</b><span>${st.open.length === 1 ? "job" : "jobs"} left</span></div><div><b>${st.hrs ? fmtHrs(st.hrs, true) : "–"}</b><span>time left</span></div><div><b>${st.cost ? money0(st.cost) : "–"}</b><span>cost left</span></div></div>
       <div class="meter" style="margin:0 0 4px"><i style="width:${Math.round(st.done / st.all.length * 100)}%"></i></div>
-      <p class="hint" style="margin:0 0 6px">${st.done} of ${st.all.length} done.${st.noEst ? ` ${plural(st.noEst, "job")} ${st.noEst === 1 ? "has" : "have"} no time or cost yet.` : ""}</p>
-      <div class="rows"><div class="job head"><span></span><span>Job</span><span class="num">DIY time</span><span class="num">Cost</span></div>${[...st.open, ...st.all.filter(t => t.done)].map(jobRow).join("")}</div>`
+      <p class="hint" style="margin:0 0 6px">${st.done} of ${st.all.length} done.${st.noEst ? ` ${plural(st.noEst, "job")} ${st.noEst === 1 ? "has" : "have"} no time or cost yet.` : ""}${st.noDiff ? ` ${st.noDiff === st.open.length && st.noDiff > 1 ? "None of the jobs has a" : plural(st.noDiff, "job") + (st.noDiff === 1 ? " has no" : " have no")} difficulty set, so it's guessed from the time.` : ""}</p>
+      ${st.open.length ? `<div class="row" style="margin:4px 0 12px"><button class="btn" data-a="whatnext">What's next?</button></div>` : ""}
+      ${st.all.length > 2 ? jobToolsHTML() : ""}<div id="pj-list">${jobListHTML(c)}</div>`
       : `<p class="hint" style="margin:0">List the jobs this vehicle needs. Each one gets an estimated do-it-yourself time and cost, and the totals add up here.</p>`}
     <div class="row" style="margin-top:12px">
       ${notes && can ? `<button class="btn sm${st.all.length ? " ghost" : ""}" data-a="buildjobs">Build the list from the known issues</button>` : ""}
-      ${st.noEst && can ? `<button class="btn sm ghost" data-a="guessjobs">Estimate the ones without</button>` : ""}
+      ${(st.noEst || st.noDiff) && can ? `<button class="btn sm ghost" data-a="guessjobs">Estimate the ones without</button>` : ""}
       <button class="btn sm ghost" data-a="addtodo">Add a job</button></div>
     ${!can && (notes || st.noEst) ? `<p class="hint" style="margin:8px 0 0">With online storage connected (Settings), the app can turn the known-issues note into a list and estimate times and costs for you.</p>` : st.all.length ? `<p class="hint" style="margin:8px 0 0">Times and costs are estimates. Tap a job to change them, and tick it when it's done.</p>` : ""}`;
 }
@@ -1245,12 +1274,13 @@ function todoForm(o = {}){
   if (o.id && !t) return;
   if (!cars.length) { toast("Add a vehicle first"); return; }
   const carId = t ? t.carId : o.carId || S.car || cars[0].id, proj = id => !!(S.cars[id] || {}).project;
-  let pri = t ? (PRI[t.pri] ? t.pri : "later") : proj(carId) ? "later" : "soon";
+  let pri = t ? (PRI[t.pri] ? t.pri : "later") : proj(carId) ? "later" : "soon", diff = t && DIFF[t.diff] ? t.diff : "";
   openSheet(`<h2>${proj(carId) ? (t ? "Project job" : "Add a job") : t ? "Pending service" : "Add pending service"}</h2>
     <div class="form">
       <label class="full" ${cars.length > 1 ? "" : "hidden"}>Vehicle<select id="t-car">${cars.map(c => `<option value="${esc(c.id)}" ${c.id === carId ? "selected" : ""}>${esc(carTitle(c))}${c.name && !isEx(c.id) ? " (" + esc(c.name) + ")" : ""}</option>`).join("")}</select></label>
       <label class="full">What needs doing<input type="text" id="t-text" value="${esc(t ? t.text : "")}" placeholder="e.g. Rear brake pads are getting thin"></label>
       <div class="full"><div class="hint" style="margin-bottom:4px">How soon</div><div class="seg" id="t-pri">${Object.entries(PRI).map(([k, n]) => `<button type="button" data-p="${k}" aria-pressed="${k === pri}">${n}</button>`).join("")}</div></div>
+      <div class="full"><div class="hint" style="margin-bottom:4px">How hard to do yourself${t && !DIFF[t.diff] && diffOf(t) ? ` (not set, so treated as ${DIFF[diffOf(t)].toLowerCase()} from the time)` : ""}</div><div class="seg" id="t-diff">${Object.entries(DIFF).map(([k, n]) => `<button type="button" data-d="${k}" aria-pressed="${k === diff}">${n}</button>`).join("")}</div></div>
       <label>Time to do it yourself (hours)<input type="text" id="t-hrs" inputmode="decimal" value="${t && t.hrs != null ? +(+t.hrs).toFixed(2) : ""}" placeholder="e.g. 1.5"></label>
       <label>Estimated cost ($)<input type="text" id="t-est" inputmode="decimal" value="${t && t.est != null ? esc(t.est) : ""}"></label>
       ${cloudOn() ? `<div class="full row"><button type="button" class="btn sm ghost" id="t-guess">Estimate the time and cost</button><span class="hint" id="t-gmsg" style="flex:1;min-width:140px"></span></div>` : ""}
@@ -1266,17 +1296,21 @@ function todoForm(o = {}){
     try {
       const [j] = await estimateJobs(S.cars[$("#t-car").value], [text]);
       if (!$("#t-gmsg")) return;
-      const a = !!j && j.hrs != null && suggest("#t-hrs", String(j.hrs)), b = !!j && j.est != null && suggest("#t-est", String(j.est));
-      msg(a || b ? "Rough estimate filled in. Change it if you know better." : j && (j.hrs != null || j.est != null) ? "There are numbers in already. Clear a box to have it filled." : "Couldn't estimate that one. Try describing the job more exactly.");
+      const a = !!j && j.hrs != null && suggest("#t-hrs", String(j.hrs)), b = !!j && j.est != null && suggest("#t-est", String(j.est)), d = !!j && !!j.diff && !diff;
+      if (d) { diff = j.diff; showDiff(); }
+      msg(a || b || d ? "Rough estimate filled in. Change it if you know better." : j && (j.hrs != null || j.est != null) ? "There are numbers in already. Clear a box to have it filled." : "Couldn't estimate that one. Try describing the job more exactly.");
     } catch(e){ msg(e.message); }
     if ($("#t-guess")) $("#t-guess").disabled = false;
   };
+  const showDiff = () => document.querySelectorAll("#t-diff button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.d === diff)));
+  $("#t-diff").onclick = e => { const b = e.target.closest("[data-d]"); if (!b) return; diff = diff === b.dataset.d ? "" : b.dataset.d; showDiff(); };
   $("#t-pri").onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; pri = b.dataset.p; document.querySelectorAll("#t-pri button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); };
   $("#t-cancel").onclick = closeSheet;
   $("#t-save").onclick = () => {
     const text = $("#t-text").value.trim(), cid = $("#t-car").value;
     if (!text) { toast("Say what needs doing"); $("#t-text").focus(); return; }
-    const n = { ...(t || {}), id: t ? t.id : newId(isEx(cid) ? "ex_todo" : "todo"), carId: cid, text, pri, hrs: hrsOf($("#t-hrs").value), est: nz($("#t-est").value), added: $("#t-added").value || today(), note: $("#t-note").value.trim() };
+    const n = { ...(t || {}), id: t ? t.id : newId(isEx(cid) ? "ex_todo" : "todo"), carId: cid, text, pri, diff, hrs: hrsOf($("#t-hrs").value), est: nz($("#t-est").value), added: $("#t-added").value || today(), note: $("#t-note").value.trim() };
+    if (!n.diff) delete n.diff;
     S.todos[n.id] = n; saveAll(); closeSheet(); renderAll(); toast(t ? "Saved" : proj(cid) ? "Added to the project" : "Added to pending");
   };
   if (t) {
@@ -1506,16 +1540,16 @@ function jobsIn(text){
   if (!Array.isArray(list)) { list = []; for (const m of String(text).match(/\{[^{}]*\}/g) || []) { try { list.push(JSON.parse(m)); } catch(e){} } }
   const hrs = v => { const n = parseFloat(v); return isNaN(n) || n <= 0 || n > 300 ? null : Math.max(0.25, Math.round(n * 4) / 4); };
   const cost = v => { const n = nz(v); return n == null || n < 0 || n > 100000 ? null : Math.round(n); };
-  return list.filter(x => x && typeof x === "object").map(x => ({ i: parseInt(x.i, 10), text: String(x.n || x.name || "").trim().slice(0, 80), hrs: hrs(x.h ?? x.hours), est: cost(x.c ?? x.cost) }));
+  return list.filter(x => x && typeof x === "object").map(x => ({ i: parseInt(x.i, 10), text: String(x.n || x.name || "").trim().slice(0, 80), hrs: hrs(x.h ?? x.hours), est: cost(x.c ?? x.cost), diff: normDiff(x.d ?? x.difficulty) }));
 }
 const carForPrompt = c => [carTitle(c), c.trim, c.engine].filter(Boolean).join(", ");
-const EST_RULES = `"h" is realistic working hours for a careful home mechanic with ordinary hand tools, doing the job themselves. "c" is the usual US price in dollars for the parts and materials, using aftermarket or good used parts where that is normal for this vehicle. Give one best number for each. Use null only when a job is too vague to estimate.`;
+const EST_RULES = `"h" is realistic working hours for a careful home mechanic with ordinary hand tools, doing the job themselves. "c" is the usual US price in dollars for the parts and materials, using aftermarket or good used parts where that is normal for this vehicle. Give one best number for each. Use null only when a job is too vague to estimate. "d" is how hard the job is for a home mechanic: "easy" (basic hand tools, hard to get wrong), "medium" (some experience, more to take apart, or care needed) or "hard" (special tools, heavy or safety-critical work, or easy to get wrong).`;
 async function estimateJobs(c, names){
   const got = jobsIn(await askText(`The owner of a ${carForPrompt(c)} is planning repairs to do at home. Estimate each job.
 Jobs:
 ${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}
 ${EST_RULES}
-Reply with only JSON: {"jobs":[{"i": job number, "h": hours, "c": dollars}]} with one entry per job.`));
+Reply with only JSON: {"jobs":[{"i": job number, "h": hours, "c": dollars, "d": "easy", "medium" or "hard"}]} with one entry per job.`));
   return names.map((n, i) => got.find(j => j.i === i + 1) || (got.length === names.length && isNaN(got[i].i) ? got[i] : null));
 }
 async function jobsFromNotes(c, notes){
@@ -1523,7 +1557,52 @@ async function jobsFromNotes(c, notes){
 """${notes.slice(0, 3000)}"""
 Split the notes into separate jobs, one per part or repair. Keep to what the owner wrote: do not add jobs they did not mention. Give each a short plain name, and say which side or end of the vehicle when the notes do.
 ${EST_RULES}
-Reply with only JSON: {"jobs":[{"n": "job name, under 50 characters", "h": hours, "c": dollars}]} with at most 30 jobs.`)).filter(j => j.text);
+Reply with only JSON: {"jobs":[{"n": "job name, under 50 characters", "h": hours, "c": dollars, "d": "easy", "medium" or "hard"}]} with at most 30 jobs.`)).filter(j => j.text);
+}
+/* Ticks a project job off. One that came from the schedule is logged as a service record instead, so its next due date is worked out. */
+function finishJob(id){
+  const t = S.todos[id]; if (!t) return false;
+  if (t.svc && ((S.cars[t.carId] || {}).plan || []).some(p => p.type === t.svc)) { recForm({ carId:t.carId, types:[t.svc], todoId:id }); return false; }
+  S.todos[id] = { ...t, done: today() }; saveAll(); renderAll(); return true;
+}
+/* The open jobs at one level, best first: urgent, then soon, then a scheduled service that's overdue or due, then the quickest, then the cheapest. */
+function nextJobs(c, level){
+  const due = t => { const p = t.svc && (c.plan || []).find(x => x.type === t.svc); return p ? STATE_ORDER[dueOf(c, p).state] : 3; };
+  return openTodos(c.id).filter(t => diffOf(t) === level).sort((x, y) => (PRI_ORDER[x.pri] ?? 2) - (PRI_ORDER[y.pri] ?? 2) || due(x) - due(y) || (x.hrs ?? 1e9) - (y.hrs ?? 1e9) || (x.est ?? 1e9) - (y.est ?? 1e9) || (x.text || "").localeCompare(y.text || ""));
+}
+/* "What's next?": say how big a job you're up for and it picks one. */
+function whatNext(id, level, skip = 0){
+  const c = S.cars[id]; if (!c) return;
+  level = DIFF[level] ? level : DIFF[S.pj.level] ? S.pj.level : "";
+  const open = openTodos(id), count = k => open.filter(t => diffOf(t) === k).length, unrated = open.filter(t => !diffOf(t)).length;
+  const list = level ? nextJobs(c, level) : [], i = list.length ? skip % list.length : 0, t = list[i], word = level ? DIFF[level].toLowerCase() : "";
+  let pick = "";
+  if (level && !t) {
+    const others = Object.keys(DIFF).filter(k => k !== level && count(k)).map(k => `${DIFF[k]} (${count(k)})`);
+    pick = `<p class="note" style="margin-top:14px">No ${word} jobs are left on the list.${others.length ? ` Try ${others.join(" or ")}.` : ""}</p>`;
+  } else if (t) {
+    const p = t.svc && (c.plan || []).find(x => x.type === t.svc), d = p ? dueOf(c, p) : null;
+    const why = t.pri === "urgent" ? "It's marked urgent." : t.pri === "soon" ? "It's marked soon." : d && d.state === "overdue" ? "This service is overdue." : d && d.state === "soon" ? "This service is due soon."
+      : list.length === 1 ? `It's the only ${word} job left.` : t.hrs != null ? `It's the quickest of the ${word} jobs that aren't marked urgent or soon.` : `It's next among the ${word} jobs.`;
+    pick = `<div class="sticker" style="margin-top:14px"><span class="lbl">${i === 0 ? "Do this one next" : `Or this one (${i + 1} of ${list.length})`}</span>
+      <div class="wnname">${esc(t.text)}</div>
+      <div class="meta">${[t.hrs != null ? fmtHrs(t.hrs) + " to do yourself" : "no time yet", t.est != null ? money0(t.est) : "no cost yet", DIFF[t.diff] ? "" : "difficulty guessed from the time"].filter(Boolean).map(span).join("")}</div>
+      <p class="or">${esc(why)}${t.note ? " " + esc(t.note) : ""}</p>
+      <div class="actions" style="margin-top:12px"><button class="btn" id="wn-done">Tick it off</button><button class="btn ghost" id="wn-more" ${list.length < 2 ? "disabled" : ""}>Another one</button><button class="btn ghost full" id="wn-open">Open the job</button></div></div>`;
+  }
+  openSheet(`<h2>What's next?</h2>
+    <p class="hint" style="margin:0 0 10px">${esc(carTitle(c))}. How big a job are you up for?</p>
+    <div class="seg" id="wn-level">${Object.entries(DIFF).map(([k, n]) => `<button type="button" data-d="${k}" aria-pressed="${k === level}">${n} (${count(k)})</button>`).join("")}</div>
+    ${pick}
+    ${unrated ? `<p class="hint" style="margin:10px 0 0">${plural(unrated, "job")} ${unrated === 1 ? "has" : "have"} no time or difficulty yet, so ${unrated === 1 ? "it isn't" : "they aren't"} counted here.</p>` : ""}
+    <div class="row end" style="margin-top:14px"><button class="btn ghost" id="wn-close">Close</button></div>`);
+  $("#wn-close").onclick = closeSheet;
+  $("#wn-level").onclick = e => { const b = e.target.closest("[data-d]"); if (!b) return; S.pj.level = b.dataset.d; saveJobView(); whatNext(id, b.dataset.d, 0); };
+  if (t) {
+    $("#wn-more").onclick = () => whatNext(id, level, i + 1);
+    $("#wn-open").onclick = () => todoForm({ id: t.id });
+    $("#wn-done").onclick = () => { if (finishJob(t.id)) { toast(`Ticked off: ${t.text}`); whatNext(id, level, 0); } };
+  }
 }
 /* Puts a scheduled service on the vehicle's project list (or its pending list). The job stays tied to the service,
    so finishing it logs the service record and the next one is worked out. */
@@ -1535,7 +1614,7 @@ function serviceToJob(carId, type, name){
   saveAll(); renderAll();
   if (cloudOn()) estimateJobs(c, [name]).then(([g]) => {
     const cur = S.todos[id]; if (!g || !cur || cur.done || cur.hrs != null || cur.est != null || (g.hrs == null && g.est == null)) return;
-    S.todos[id] = { ...cur, hrs:g.hrs, est:g.est }; saveAll(); renderAll();
+    S.todos[id] = { ...cur, hrs:g.hrs, est:g.est, ...(g.diff ? { diff:g.diff } : {}) }; saveAll(); renderAll();
     toast(`${name}: about ${[g.hrs != null ? fmtHrs(g.hrs) : "", g.est != null ? money0(g.est) : ""].filter(Boolean).join(" and ")}`);
   }).catch(() => {});
   return S.todos[id];
@@ -1557,7 +1636,7 @@ async function buildJobs(id){
   if (!jobs.length) return msg(have.size ? "Nothing new was found in the notes. The jobs in them are already on the list." : "No jobs could be picked out of the notes. Add them one at a time with Add a job.", !have.size);
   msg(`Found ${plural(jobs.length, "job")}. Untick any you don't want. The times and costs are rough estimates you can change afterwards.`);
   $("#bj-list").innerHTML = `<div class="rows"><div class="job head"><span></span><span>Job</span><span class="num">DIY time</span><span class="num">Cost</span></div>
-    ${jobs.map((j, i) => `<label class="job" style="cursor:pointer"><input type="checkbox" data-j="${i}" checked><span class="name">${esc(j.text)}</span><span class="num${j.hrs == null ? " none" : ""}">${j.hrs == null ? "–" : fmtHrs(j.hrs)}</span><span class="num${j.est == null ? " none" : ""}">${j.est == null ? "–" : money0(j.est)}</span></label>`).join("")}</div>
+    ${jobs.map((j, i) => `<label class="job" style="cursor:pointer"><input type="checkbox" data-j="${i}" checked><span><span class="name">${esc(j.text)}</span>${j.diff ? `<br><span class="due">${DIFF[j.diff]}</span>` : ""}</span><span class="num${j.hrs == null ? " none" : ""}">${j.hrs == null ? "–" : fmtHrs(j.hrs)}</span><span class="num${j.est == null ? " none" : ""}">${j.est == null ? "–" : money0(j.est)}</span></label>`).join("")}</div>
     <label class="projtick" style="margin-top:12px"><input type="checkbox" id="bj-clear"> Remove the known-issues note now that it's a list</label>`;
   $("#bj-add").disabled = false;
   $("#bj-add").onclick = () => {
@@ -1565,7 +1644,7 @@ async function buildJobs(id){
     document.querySelectorAll("#bj-list [data-j]").forEach(cb => {
       if (!cb.checked) return;
       const j = jobs[+cb.dataset.j], tid = newId(isEx(id) ? "ex_todo" : "todo");
-      S.todos[tid] = { id:tid, carId:id, text:j.text, pri:"later", hrs:j.hrs, est:j.est, added:today(), note:"" }; n++;
+      S.todos[tid] = { id:tid, carId:id, text:j.text, pri:"later", hrs:j.hrs, est:j.est, added:today(), note:"", ...(j.diff ? { diff:j.diff } : {}) }; n++;
     });
     if (!n) return toast("Tick at least one job");
     if ($("#bj-clear").checked) S.cars[id] = { ...S.cars[id], issues:"" };
@@ -1575,7 +1654,7 @@ async function buildJobs(id){
 /* Fills in the time and cost on jobs that have none. */
 async function guessJobs(id, btn){
   const c = S.cars[id]; if (!c) return;
-  const need = openTodos(id).filter(t => t.hrs == null || t.est == null); if (!need.length) return;
+  const need = openTodos(id).filter(t => t.hrs == null || t.est == null || !DIFF[t.diff]); if (!need.length) return;
   if (btn) { btn.disabled = true; btn.textContent = "Estimating…"; }
   try {
     let filled = 0;
@@ -1583,11 +1662,11 @@ async function guessJobs(id, btn){
       const part = need.slice(k, k + 20), got = await estimateJobs(c, part.map(t => t.text));
       part.forEach((t, i) => {
         const g = got[i], cur = S.todos[t.id]; if (!g || !cur) return;
-        const n = { ...cur }; if (n.hrs == null && g.hrs != null) n.hrs = g.hrs; if (n.est == null && g.est != null) n.est = g.est;
-        if (n.hrs !== cur.hrs || n.est !== cur.est) { S.todos[t.id] = n; filled++; }
+        const n = { ...cur }; if (n.hrs == null && g.hrs != null) n.hrs = g.hrs; if (n.est == null && g.est != null) n.est = g.est; if (!DIFF[n.diff] && g.diff) n.diff = g.diff;
+        if (n.hrs !== cur.hrs || n.est !== cur.est || n.diff !== cur.diff) { S.todos[t.id] = n; filled++; }
       });
     }
-    saveAll(); renderAll(); toast(filled ? `Estimated ${plural(filled, "job")}. Tap one to change it.` : "Couldn't estimate those. Try describing the jobs more exactly.");
+    saveAll(); renderAll(); toast(filled ? `Filled in ${plural(filled, "job")}. Tap one to change it.` : "Couldn't estimate those. Try describing the jobs more exactly.");
   } catch(e){ renderAll(); toast(e.message); }
 }
 
@@ -1596,7 +1675,9 @@ $("#app").addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, car = S.car;
   if (a === "addcar") return carForm();
-  if (a === "open") return go("cars", id);
+  if (a === "open") { S.pj.q = ""; return go("cars", id); }
+  if (a === "whatnext") return whatNext(car);
+  if (a === "jobsall") { S.pj.q = ""; S.pj.show = "all"; saveJobView(); return renderCar(); }
   if (a === "back") return go("cars");
   if (a === "noex") { CFG.noExamples = true; saveCfg(); tidyExamples(); saveAll(); S.car = null; renderAll(); return toast("Example removed"); }
   if (a === "editcar") return carForm(car);
@@ -1635,6 +1716,11 @@ $("#app").addEventListener("click", async e => {
     try { toast("Saving photo…"); const p = await storeShot(c.id, await toJpegBlob(cr, 1200, 0.82)); S.cars[c.id] = { ...S.cars[c.id], photo:p }; saveAll(); renderAll(); toast("Photo saved"); } catch(err){ toast("That photo couldn't be saved. Try again."); }
   }
 });
+/* Finding, sorting and narrowing the project's jobs redraws only the list, so the search box keeps its place while you type. */
+function saveJobView(){ try { localStorage.setItem("autolog.jobview", JSON.stringify({ sort:S.pj.sort, show:S.pj.show, level:S.pj.level })); } catch(e){} }
+function drawJobs(){ const c = S.cars[S.car], el = $("#pj-list"); if (c && el) el.innerHTML = jobListHTML(c); }
+$("#app").addEventListener("input", e => { if (e.target.id === "pj-q") { S.pj.q = e.target.value; drawJobs(); } });
+$("#app").addEventListener("change", e => { const k = { "pj-sort":"sort", "pj-show":"show" }[e.target.id]; if (k) { S.pj[k] = e.target.value; saveJobView(); drawJobs(); } });
 document.querySelector("nav.tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab); });
 
 /* ---------- settings ---------- */
