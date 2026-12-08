@@ -864,7 +864,7 @@ function renderCars(){
 }
 function svcRow(c, d, withCar){
   const unk = d.state === "unknown";
-  return `<div class="svc ${d.state}"><button class="main" data-a="svc" data-id="${esc(c.id)}" data-t="${esc(d.p.type)}"><span class="name">${esc(planName(d.p))}</span>${withCar ? `<span class="who"> · ${esc(carShort(c))}</span>` : ""}<br><span class="due">${esc(dueText(d))}</span></button>
+  return `<div class="svc ${d.state}"><button class="main" data-a="svc" data-id="${esc(c.id)}" data-t="${esc(d.p.type)}"><span class="name">${esc(planName(d.p))}</span>${withCar ? `<span class="who"> · ${esc(carShort(c))}</span>` : ""}<br><span class="due">${esc(dueText(d) + (openTodos(c.id).some(t => t.svc === d.p.type) ? (c.project ? " · on the project list" : " · on the pending list") : ""))}</span></button>
     <button class="btn sm ghost" data-a="${unk ? "svc" : "done"}" data-id="${esc(c.id)}" data-t="${esc(d.p.type)}">${unk ? "Set" : "Done"}</button></div>`;
 }
 function todoRow(t, withCar){
@@ -894,7 +894,8 @@ function oilHTML(c, oil){
     <div class="row" style="margin-top:10px"><button class="btn sm" data-a="done" data-id="${esc(c.id)}" data-t="oil">Log an oil change</button><button class="btn sm ghost" data-a="svc" data-id="${esc(c.id)}" data-t="oil">Details</button></div></div>`;
 }
 function jobRow(t){
-  const sub = [t.done ? "Done " + fmtDate(t.done) : t.pri === "urgent" ? "Urgent" : t.pri === "soon" ? "Soon" : "", t.note].filter(Boolean).join(" · ");
+  const c = S.cars[t.carId], p = !t.done && t.svc && c ? (c.plan || []).find(x => x.type === t.svc) : null, d = p ? dueOf(c, p) : null;
+  const sub = [t.done ? "Done " + fmtDate(t.done) : t.pri === "urgent" ? "Urgent" : t.pri === "soon" ? "Soon" : "", d ? (d.state === "unknown" ? "Scheduled service" : dueText(d)) : "", t.note].filter(Boolean).join(" · ");
   return `<div class="job${t.done ? " done" : ""}"><input type="checkbox" data-a="jobdone" data-id="${esc(t.id)}" ${t.done ? "checked" : ""} aria-label="Done: ${esc(t.text)}">
     <button class="main" data-a="todo" data-id="${esc(t.id)}"><span class="name">${esc(t.text)}</span>${sub ? `<br><span class="due">${esc(sub)}</span>` : ""}</button>
     <span class="num${t.hrs == null ? " none" : ""}">${t.hrs == null ? "–" : fmtHrs(t.hrs)}</span><span class="num${t.est == null ? " none" : ""}">${t.est == null ? "–" : money0(t.est)}</span></div>`;
@@ -1173,7 +1174,7 @@ function planSheet(id){
   const draw = () => {
     $("#p-list").innerHTML = plan.map((p, i) => {
       const rec = recsOf(id).find(r => (r.types || []).includes(p.type));
-      return `<div class="pitem" data-i="${i}"><div class="ph"><b>${esc(planName(p))}</b><button class="link" data-prm="${i}" style="color:var(--bad)">Remove</button></div>
+      return `<div class="pitem" data-i="${i}"><div class="ph"><b>${esc(planName(p))}</b><span class="row" style="gap:4px 14px;justify-content:flex-end">${openTodos(id).some(t => t.svc === p.type) ? `<span class="hint">On the ${S.cars[id].project ? "project" : "pending"} list</span>` : `<button class="link" data-pjob="${i}">${S.cars[id].project ? "Add to the project" : "Add to pending"}</button>`}<button class="link" data-prm="${i}" style="color:var(--bad)">Remove</button></span></div>
         <div class="pg"><label>Every (miles)<input type="text" inputmode="numeric" data-f="mi" value="${p.mi ? fmtMi(p.mi) : ""}" placeholder="–"></label><label>Every (months)<input type="text" inputmode="numeric" data-f="mo" value="${p.mo || ""}" placeholder="–"></label>
         <label>Last done on<input type="date" data-f="lastDate" max="${today()}" value="${esc(p.lastDate || "")}"></label><label>Miles then<input type="text" inputmode="numeric" data-f="lastMiles" value="${p.lastMiles != null ? fmtMi(p.lastMiles) : ""}"></label></div>
         ${rec ? `<p class="hint" style="margin:8px 0 0">Latest in your records: ${esc(fmtDate(rec.date))}${rec.miles != null ? ` at ${fmtMi(rec.miles)} mi` : ""}.</p>` : ""}</div>`;
@@ -1182,7 +1183,11 @@ function planSheet(id){
     $("#p-add").innerHTML = `<option value="">Choose…</option>` + SERVICES.filter(s => !have.has(s.id) && !["other", "repair", "detail", "tires"].includes(s.id)).map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("") + `<option value="_custom">Something else…</option>`;
   };
   draw();
-  $("#p-list").onclick = e => { const b = e.target.closest("[data-prm]"); if (!b) return; collect(); plan.splice(+b.dataset.prm, 1); draw(); };
+  $("#p-list").onclick = e => {
+    const j = e.target.closest("[data-pjob]");
+    if (j) { collect(); const p = plan[+j.dataset.pjob]; serviceToJob(id, p.type, planName(p)); draw(); return toast(S.cars[id].project ? "Added to the project" : "Added to pending service needed"); }
+    const b = e.target.closest("[data-prm]"); if (!b) return; collect(); plan.splice(+b.dataset.prm, 1); draw();
+  };
   $("#p-add").onchange = e => {
     const v = e.target.value;
     if (v === "_custom") { $("#p-custombox").hidden = false; $("#p-custom").focus(); return; }
@@ -1209,7 +1214,7 @@ function svcSheet(id, type){
       <dt>Next due</dt><dd>${d.state === "unknown" ? esc(dueText(d)) : `${statePill(d)} ${esc([d.dueMi != null && fmtMi(d.dueMi) + " mi", d.dueDate && fmtDate(d.dueDate)].filter(Boolean).join(" or "))}`}</dd>
       ${est ? `<dt>At your pace</dt><dd>${esc(est)}</dd>` : ""}
     </dl>
-    <div class="actions"><button class="btn full" data-a="done">Log it done</button></div>
+    <div class="actions"><button class="btn full" data-a="done">Log it done</button>${openTodos(id).some(t => t.svc === type) ? `<button class="btn ghost full" disabled>On the ${c.project ? "project" : "pending"} list</button>` : `<button class="btn ghost full" id="v-job">${c.project ? "Add to the project" : "Add to pending service needed"}</button>`}</div>
     <h3>Set when it was last done</h3>
     <p class="hint" style="margin:0 0 8px">For work done before you started keeping records here.</p>
     <div class="form"><label>Date<input type="date" id="v-d" max="${today()}" value="${esc(p.lastDate || "")}"></label><label>Miles then<input type="text" id="v-m" inputmode="numeric" value="${p.lastMiles != null ? fmtMi(p.lastMiles) : ""}"></label></div>
@@ -1217,6 +1222,7 @@ function svcSheet(id, type){
     <div class="minor"><button class="link" data-a="plan">Change how often</button><button class="link" id="v-rm" style="color:var(--bad)">Take it off the schedule</button></div>`);
   const setPlan = fn => { const plan = (S.cars[id].plan || []).map(x => ({ ...x })); fn(plan, plan.find(x => x.type === type)); S.cars[id] = { ...S.cars[id], plan }; saveAll(); renderAll(); };
   $("#v-close").onclick = closeSheet;
+  if ($("#v-job")) $("#v-job").onclick = () => { serviceToJob(id, type, planName(p)); closeSheet(); toast(S.cars[id].project ? "Added to the project" : "Added to pending service needed"); };
   $("#v-save").onclick = () => {
     const dt = $("#v-d").value, m = miOf($("#v-m").value);
     if (!dt && m == null) { toast("Enter the date, the miles, or both"); return; }
@@ -1276,10 +1282,11 @@ function todoForm(o = {}){
   if (t) {
     $("#t-done").onclick = () => {
       if (!proj(t.carId)) return todoDone(t.id);      // on a project the job stays on the list, ticked off
+      if (t.svc && !t.done) return recForm({ carId:t.carId, types:[t.svc], todoId:t.id });
       const n = { ...S.todos[t.id] }; if (n.done) delete n.done; else n.done = today();
       S.todos[t.id] = n; saveAll(); closeSheet(); renderAll(); toast(n.done ? "Ticked off" : "Back on the list");
     };
-    if ($("#t-log")) $("#t-log").onclick = () => recForm({ carId:t.carId, title:t.text, todoId:t.id });
+    if ($("#t-log")) $("#t-log").onclick = () => recForm({ carId:t.carId, title: t.svc ? "" : t.text, types: t.svc ? [t.svc] : [], todoId:t.id });
     $("#t-del").onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "Tap again to delete"; return; } delete S.todos[t.id]; saveAll(); closeSheet(); renderAll(); toast("Deleted"); };
   }
   if (!t) $("#t-text").focus();
@@ -1288,7 +1295,7 @@ function todoDone(id){
   const t = S.todos[id]; if (!t) return;
   openSheet(`<h2>Done: ${esc(t.text)}</h2><p class="hint" style="margin:0 0 12px">Log it as a service record to keep the date, cost and invoice, or just clear it from the list.</p>
     <div class="actions"><button class="btn full" id="d-log">${CAM}Log it as a record</button><button class="btn ghost" id="d-clear">Just clear it</button><button class="btn ghost" id="d-cancel">Cancel</button></div>`);
-  $("#d-log").onclick = () => recForm({ carId:t.carId, title:t.text, todoId:id });
+  $("#d-log").onclick = () => recForm({ carId:t.carId, title: t.svc ? "" : t.text, types: t.svc ? [t.svc] : [], todoId:id });
   $("#d-clear").onclick = () => { delete S.todos[id]; saveAll(); closeSheet(); renderAll(); toast("Cleared from pending"); };
   $("#d-cancel").onclick = closeSheet;
 }
@@ -1451,6 +1458,10 @@ function recForm(o = {}){
       if ((S.cars[S.todos[o.todoId].carId] || {}).project) S.todos[o.todoId] = { ...S.todos[o.todoId], done: date };
       else delete S.todos[o.todoId];
     }
+    if (!r) for (const t of openTodos(carId)) {      // logging a scheduled service also finishes the job that was waiting on it
+      if (!t.svc || !types.has(t.svc)) continue;
+      if ((S.cars[carId] || {}).project) S.todos[t.id] = { ...t, done: date }; else delete S.todos[t.id];
+    }
     saveAll(); closeSheet(); renderAll(); toast(added ? `Record saved, ${plural(added, "item")} added to pending` : "Record saved");
   };
 }
@@ -1513,6 +1524,21 @@ async function jobsFromNotes(c, notes){
 Split the notes into separate jobs, one per part or repair. Keep to what the owner wrote: do not add jobs they did not mention. Give each a short plain name, and say which side or end of the vehicle when the notes do.
 ${EST_RULES}
 Reply with only JSON: {"jobs":[{"n": "job name, under 50 characters", "h": hours, "c": dollars}]} with at most 30 jobs.`)).filter(j => j.text);
+}
+/* Puts a scheduled service on the vehicle's project list (or its pending list). The job stays tied to the service,
+   so finishing it logs the service record and the next one is worked out. */
+function serviceToJob(carId, type, name){
+  const c = S.cars[carId]; if (!c) return null;
+  const have = openTodos(carId).find(t => t.svc === type); if (have) return have;
+  const id = newId(isEx(carId) ? "ex_todo" : "todo");
+  S.todos[id] = { id, carId, text:name, pri:"later", hrs:null, est:null, added:today(), note:"", svc:type };
+  saveAll(); renderAll();
+  if (cloudOn()) estimateJobs(c, [name]).then(([g]) => {
+    const cur = S.todos[id]; if (!g || !cur || cur.done || cur.hrs != null || cur.est != null || (g.hrs == null && g.est == null)) return;
+    S.todos[id] = { ...cur, hrs:g.hrs, est:g.est }; saveAll(); renderAll();
+    toast(`${name}: about ${[g.hrs != null ? fmtHrs(g.hrs) : "", g.est != null ? money0(g.est) : ""].filter(Boolean).join(" and ")}`);
+  }).catch(() => {});
+  return S.todos[id];
 }
 /* Turns the known-issues note into a job list, shown for a look before anything is added. */
 async function buildJobs(id){
@@ -1586,7 +1612,11 @@ $("#app").addEventListener("click", async e => {
     S.cars[car] = n; saveAll(); renderAll();
     return toast(b.checked ? "Marked as a project. List its jobs here." : openTodos(car).length ? "No longer a project. Its open jobs are under Pending service needed." : "No longer a project");
   }
-  if (a === "jobdone") { const t = S.todos[id]; if (!t) return; const n = { ...t }; if (b.checked) n.done = today(); else delete n.done; S.todos[id] = n; saveAll(); return renderAll(); }
+  if (a === "jobdone") {
+    const t = S.todos[id]; if (!t) return;
+    if (b.checked && t.svc && ((S.cars[t.carId] || {}).plan || []).some(p => p.type === t.svc)) { b.checked = false; return recForm({ carId:t.carId, types:[t.svc], todoId:id }); }   // a scheduled service: log it, so the next one is worked out
+    const n = { ...t }; if (b.checked) n.done = today(); else delete n.done; S.todos[id] = n; saveAll(); return renderAll();
+  }
   if (a === "buildjobs") return buildJobs(car);
   if (a === "guessjobs") return guessJobs(car, b);
   if (a === "addtodo") return todoForm({ carId:car });
