@@ -82,6 +82,7 @@ textarea{min-height:64px;resize:vertical}
 .pill.warn{background:var(--warn-soft);color:var(--warn)}
 .pill.bad{background:var(--bad-soft);color:var(--bad)}
 .pill.ex{background:var(--sunk);color:var(--muted)}
+.pill.proj{background:var(--accent-soft);color:var(--accent)}
 .link{border:0;background:none;padding:0;color:var(--accent);font-weight:700;font-size:13px;text-decoration:none}
 .empty{padding:22px 2px;color:var(--muted)}
 .btn{border:0;border-radius:10px;padding:11px 16px;font-weight:700;background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;justify-content:center;gap:7px;text-decoration:none}
@@ -166,6 +167,16 @@ textarea{min-height:64px;resize:vertical}
 .svc.overdue .due{color:var(--bad);font-weight:700}
 .svc.soon .due{color:var(--warn);font-weight:700}
 .svc .who{font-size:12.5px;color:var(--muted)}
+/* project vehicles: the job list, with DIY time and cost */
+.projtick{display:inline-flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;cursor:pointer}
+.projtick input,.job input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent)}
+.job{display:grid;grid-template-columns:22px 1fr auto auto;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.job .main{min-width:0;border:0;background:none;padding:0;text-align:left}
+.job .num{font-family:var(--mono);font-size:13.5px;white-space:nowrap;text-align:right;min-width:3.7em}
+.job .num.none,.job.done .num{color:var(--muted)}
+.job.head{padding:6px 0;font-size:12.5px;color:var(--muted)}
+.job.head .num{font-family:var(--body);font-size:12.5px}
+.job.done .name{text-decoration:line-through;color:var(--muted);font-weight:400}
 .rec{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;width:100%}
 .rec .amt{font-family:var(--mono);font-weight:700;font-size:14px;text-align:right;white-space:nowrap}
 .rec .clip{font-size:12px;color:var(--muted);text-align:right}
@@ -394,6 +405,27 @@ const carShort = c => (!isEx(c.id) && c.name) || [c.make, c.model].filter(Boolea
 const byCar = (a, b) => carTitle(a).localeCompare(carTitle(b));
 const recsOf = id => Object.values(S.recs).filter(r => r.carId === id).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.miles || 0) - (a.miles || 0));
 const todosOf = id => Object.values(S.todos).filter(t => t.carId === id).sort((a, b) => (PRI_ORDER[a.pri] ?? 2) - (PRI_ORDER[b.pri] ?? 2) || (a.added || "").localeCompare(b.added || ""));
+/* Pending work that isn't finished. On a project vehicle the finished jobs stay on the list, ticked off. */
+const openTodos = id => todosOf(id).filter(t => !t.done);
+/* "1.5", "90 min", "1h 30m" or "1:30" -> hours */
+const hrsOf = v => {
+  const t = String(v ?? "").trim().toLowerCase(); if (!t) return null;
+  let m = t.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1] + +m[2] / 60;
+  m = t.match(/^(?:(\d+(?:\.\d+)?)\s*h[a-z]*)?\s*(?:(\d+(?:\.\d+)?)\s*m[a-z]*)?$/); if (m && (m[1] || m[2])) return (+m[1] || 0) + (+m[2] || 0) / 60;
+  const n = parseFloat(t); return isNaN(n) || n < 0 ? null : n;
+};
+const fmtHrs = (h, total) => {
+  if (h == null) return ""; if (!total && h < 1) return Math.round(h * 60) + " min";
+  const r = total ? Math.round(h * 2) / 2 : Math.round(h * 4) / 4;
+  return (Number.isInteger(r) ? r : r.toFixed(r * 2 % 1 ? 2 : 1)) + " h";
+};
+const money0 = n => "$" + Math.round(n).toLocaleString("en-US");
+function projectStats(c){
+  const all = todosOf(c.id), open = all.filter(t => !t.done);
+  return { all, open, done: all.length - open.length, hrs: open.reduce((t, x) => t + (x.hrs || 0), 0), cost: open.reduce((t, x) => t + (x.est || 0), 0), noEst: open.filter(x => x.hrs == null || x.est == null).length };
+}
+const projectLine = st => !st.all.length ? "no jobs listed yet" : !st.open.length ? `all ${plural(st.all.length, "job")} done`
+  : [plural(st.open.length, "job") + " left", st.hrs ? "about " + fmtHrs(st.hrs, true) : "", st.cost ? money0(st.cost) : ""].filter(Boolean).join(", ");
 const recTitle = r => r.title || (r.types || []).map(t => typeName(S.cars[r.carId], t)).join(", ") || "Service";
 /* Every odometer reading there is for a vehicle: the ones typed in, and the ones on its records. */
 function readings(c){
@@ -482,7 +514,7 @@ function healthOf(c){
     else if (d.state === "soon") why.push({ sev:1, kind:"due", t:`${planName(d.p)} is ${lower(dueText(d))}` });
   }
   for (const id of c.lights || []) if (LIGHT[id]) why.push({ sev:LIGHT[id][2], kind:"flag", t:`${LIGHT[id][1]} light is on` });
-  for (const t of todosOf(c.id)) { if (t.pri === "urgent") why.push({ sev:2, kind:"todo", t:`Urgent: ${t.text}` }); else if (t.pri === "soon") why.push({ sev:1, kind:"todo", t:`Pending: ${t.text}` }); }
+  for (const t of openTodos(c.id)) { if (t.pri === "urgent") why.push({ sev:2, kind:"todo", t:`Urgent: ${t.text}` }); else if (t.pri === "soon") why.push({ sev:1, kind:"todo", t:`Pending: ${t.text}` }); }
   const tr = treadMin(c);
   if (tr != null && tr <= 2) why.push({ sev:2, kind:"flag", t:`Tire tread is down to ${tr}/32, replace now` });
   else if (tr != null && tr <= 4) why.push({ sev:1, kind:"flag", t:`Tire tread is at ${tr}/32, replace soon` });
@@ -498,7 +530,7 @@ function writeSummary(){
   try {
     const cars = realCars().sort(byCar).map(c => ({ id:c.id, name:carShort(c), miles:c.miles ?? null,
       items: planDues(c).filter(d => d.dueMi != null || d.dueDate).map(d => ({ n:planName(d.p), dueMi:d.dueMi, dueDate:d.dueDate, mi:d.p.mi || 0 })),
-      urgent: todosOf(c.id).filter(t => t.pri === "urgent").length, pending: todosOf(c.id).length,
+      urgent: openTodos(c.id).filter(t => t.pri === "urgent").length, pending: openTodos(c.id).length,
       flags: healthOf(c).why.filter(w => w.kind === "flag").map(w => ({ t:w.t, sev:w.sev })) }));
     localStorage.setItem(SUMMARY, JSON.stringify({ at: Date.now(), cars }));
   } catch(e){}
@@ -802,7 +834,7 @@ function go(tab, car){ S.tab = tab; S.car = tab === "cars" ? (car || null) : nul
 function renderAll(){
   if (S.car && !S.cars[S.car]) S.car = null;
   renderCars(); renderCar(); renderService(); renderRecords(); show();
-  const n = realCars().reduce((t, c) => t + planDues(c).filter(d => d.state === "overdue").length + todosOf(c.id).filter(x => x.pri === "urgent").length, 0);
+  const n = realCars().reduce((t, c) => t + planDues(c).filter(d => d.state === "overdue").length + openTodos(c.id).filter(x => x.pri === "urgent").length, 0);
   $("#svcBadge").hidden = !n; $("#svcBadge").textContent = n;
 }
 const carPic = c => c.photo ? `<img ${imgAttr(c.photo)} alt="">` : CAR_SVG;
@@ -813,12 +845,13 @@ function odoHTML(mi, big){
 }
 function carCard(c){
   const h = healthOf(c), [label, cls] = HEALTH[h.level], dues = planDues(c).filter(d => d.state !== "unknown");
-  const next = h.why[0] ? h.why[0].t : dues[0] ? `Next: ${lower(planName(dues[0].p))}, ${lower(dueText(dues[0]))}` : "";
+  const ps = c.project ? projectStats(c) : null;
+  const next = ps ? "Project: " + projectLine(ps) : h.why[0] ? h.why[0].t : dues[0] ? `Next: ${lower(planName(dues[0].p))}, ${lower(dueText(dues[0]))}` : "";
   return `<button class="car" data-a="open" data-id="${esc(c.id)}">
     <span class="cpic">${carPic(c)}</span>
     <span class="cmain"><span><span class="name" style="display:block">${esc(carTitle(c))}</span><span class="meta">${[c.name, c.trim, c.plate].filter(Boolean).map(span).join("")}</span></span>
       ${odoHTML(c.miles)}
-      <span class="state"><span class="pill ${cls}">${label}</span>${h.why.length > 1 ? `<span class="hint">and ${h.why.length - 1} more</span>` : ""}</span>
+      <span class="state"><span class="pill ${cls}">${label}</span>${c.project ? `<span class="pill proj">Project</span>` : ""}${h.why.length > 1 ? `<span class="hint">and ${h.why.length - 1} more</span>` : ""}</span>
       ${next ? `<span class="next">${esc(next)}</span>` : ""}</span></button>`;
 }
 const EX_NOTE = `<p class="note" style="margin-bottom:12px">This is an example so you can see how it works. It goes away when you add your own vehicle. <button class="link" data-a="noex">Remove it now</button></p>`;
@@ -836,7 +869,7 @@ function svcRow(c, d, withCar){
 }
 function todoRow(t, withCar){
   const c = S.cars[t.carId];
-  return `<div class="svc ${t.pri === "urgent" ? "overdue" : t.pri === "soon" ? "soon" : ""}"><button class="main" data-a="todo" data-id="${esc(t.id)}"><span class="name">${esc(t.text)}</span>${withCar && c ? `<span class="who"> · ${esc(carShort(c))}</span>` : ""}<br><span class="due">${esc([PRI[t.pri] || PRI.later, t.est != null ? "about " + money(t.est) : "", t.added ? "noted " + fmtDate(t.added) : ""].filter(Boolean).join(" · "))}</span></button>
+  return `<div class="svc ${t.pri === "urgent" ? "overdue" : t.pri === "soon" ? "soon" : ""}"><button class="main" data-a="todo" data-id="${esc(t.id)}"><span class="name">${esc(t.text)}</span>${withCar && c ? `<span class="who"> · ${esc(carShort(c))}</span>` : ""}<br><span class="due">${esc([PRI[t.pri] || PRI.later, t.hrs != null ? fmtHrs(t.hrs) + " to do yourself" : "", t.est != null ? "about " + money(t.est) : "", t.added ? "noted " + fmtDate(t.added) : ""].filter(Boolean).join(" · "))}</span></button>
     <button class="btn sm ghost" data-a="tododone" data-id="${esc(t.id)}">Done</button></div>`;
 }
 function recRow(r, withCar){
@@ -860,11 +893,32 @@ function oilHTML(c, oil){
     <p class="or">${oil.dueMi != null && oil.dueDate ? "Whichever comes first. " : ""}Last changed ${esc(lastTxt)}${since != null && since >= 0 ? ` (${fmtMi(since)} mi ago)` : ""}.${c.oilSpec ? ` Takes ${esc(c.oilSpec)}.` : ""}</p>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-a="done" data-id="${esc(c.id)}" data-t="oil">Log an oil change</button><button class="btn sm ghost" data-a="svc" data-id="${esc(c.id)}" data-t="oil">Details</button></div></div>`;
 }
+function jobRow(t){
+  const sub = [t.done ? "Done " + fmtDate(t.done) : t.pri === "urgent" ? "Urgent" : t.pri === "soon" ? "Soon" : "", t.note].filter(Boolean).join(" · ");
+  return `<div class="job${t.done ? " done" : ""}"><input type="checkbox" data-a="jobdone" data-id="${esc(t.id)}" ${t.done ? "checked" : ""} aria-label="Done: ${esc(t.text)}">
+    <button class="main" data-a="todo" data-id="${esc(t.id)}"><span class="name">${esc(t.text)}</span>${sub ? `<br><span class="due">${esc(sub)}</span>` : ""}</button>
+    <span class="num${t.hrs == null ? " none" : ""}">${t.hrs == null ? "–" : fmtHrs(t.hrs)}</span><span class="num${t.est == null ? " none" : ""}">${t.est == null ? "–" : money0(t.est)}</span></div>`;
+}
+/* A project vehicle's job list: what's left, how long it should take to do yourself, and what it should cost. */
+function projectHTML(c){
+  const st = projectStats(c), can = cloudOn(), notes = (c.issues || "").trim();
+  return `<h3>Project<button class="link" data-a="addtodo">Add a job</button></h3>
+    ${st.all.length ? `<div class="totals" style="margin-bottom:8px"><div><b>${st.open.length}</b><span>${st.open.length === 1 ? "job" : "jobs"} left</span></div><div><b>${st.hrs ? fmtHrs(st.hrs, true) : "–"}</b><span>DIY time left</span></div><div><b>${st.cost ? money0(st.cost) : "–"}</b><span>cost left</span></div></div>
+      <div class="meter" style="margin:0 0 4px"><i style="width:${Math.round(st.done / st.all.length * 100)}%"></i></div>
+      <p class="hint" style="margin:0 0 6px">${st.done} of ${st.all.length} done.${st.noEst ? ` ${plural(st.noEst, "job")} ${st.noEst === 1 ? "has" : "have"} no time or cost yet.` : ""}</p>
+      <div class="rows"><div class="job head"><span></span><span>Job</span><span class="num">DIY time</span><span class="num">Cost</span></div>${[...st.open, ...st.all.filter(t => t.done)].map(jobRow).join("")}</div>`
+      : `<p class="hint" style="margin:0">List the jobs this vehicle needs. Each one gets an estimated do-it-yourself time and cost, and the totals add up here.</p>`}
+    <div class="row" style="margin-top:12px">
+      ${notes && can ? `<button class="btn sm${st.all.length ? " ghost" : ""}" data-a="buildjobs">Build the list from the known issues</button>` : ""}
+      ${st.noEst && can ? `<button class="btn sm ghost" data-a="guessjobs">Estimate the ones without</button>` : ""}
+      <button class="btn sm ghost" data-a="addtodo">Add a job</button></div>
+    ${!can && (notes || st.noEst) ? `<p class="hint" style="margin:8px 0 0">With online storage connected (Settings), the app can turn the known-issues note into a list and estimate times and costs for you.</p>` : st.all.length ? `<p class="hint" style="margin:8px 0 0">Times and costs are estimates. Tap a job to change them, and tick it when it's done.</p>` : ""}`;
+}
 function renderCar(){
   const el = $("#v-car"), c = S.cars[S.car];
   if (!c) { el.innerHTML = ""; return; }
   const h = healthOf(c), [hl, hc] = HEALTH[h.level], dues = planDues(c), oil = dues.find(d => d.p.type === "oil");
-  const recs = recsOf(c.id), todos = todosOf(c.id), t = c.tires || {}, pc = pace(c), nl = (c.lights || []).length;
+  const recs = recsOf(c.id), todos = openTodos(c.id), t = c.tires || {}, pc = pace(c), nl = (c.lights || []).length;
   const yr = today().slice(0, 4), spent = recs.reduce((s, r) => s + num(r.total), 0), spentYr = recs.filter(r => (r.date || "").startsWith(yr)).reduce((s, r) => s + num(r.total), 0);
   const stale = c.milesDate && daysSince(c.milesDate) > 45;
   const milesNote = c.miles == null ? "Add the miles on the dash so the app can tell when service is due."
@@ -885,10 +939,12 @@ function renderCar(){
       <div style="min-width:0"><h2>${esc(carTitle(c))}</h2>
         <div class="meta">${[c.name, c.trim, c.color, c.engine, c.plate ? "Plate " + c.plate : ""].filter(Boolean).map(span).join("")}</div>
         <div class="vin">${c.vin ? `<code>${esc(c.vin)}</code><button class="link" data-a="copyvin">Copy VIN</button>` : `<button class="link" data-a="editcar">Add the VIN</button>`}</div>
+        <label class="projtick"><input type="checkbox" data-a="project" ${c.project ? "checked" : ""}> Project vehicle</label>
       </div>
     </div>
     <div class="odorow">${odoHTML(c.miles, true)}<button class="btn sm" data-a="miles">Update miles</button></div>
     <p class="hint" style="margin:0">${milesNote}</p>
+    ${c.project ? projectHTML(c) : ""}
 
     <h3>Vehicle health<button class="link" data-a="lights">Warning lights${nl ? ` (${nl} on)` : ""}</button></h3>
     <div class="panel"><span class="pill ${hc}">${hl}</span>
@@ -901,8 +957,8 @@ function renderCar(){
     <h3>Upcoming service<button class="link" data-a="plan">Edit schedule</button></h3>
     ${dues.filter(d => d.p.type !== "oil").length ? `<div class="rows">${dues.filter(d => d.p.type !== "oil").map(d => svcRow(c, d)).join("")}</div>` : `<p class="hint" style="margin:0">Nothing else is on the schedule. Use Edit schedule to add services.</p>`}
 
-    <h3>Pending service needed<button class="link" data-a="addtodo">Add</button></h3>
-    ${todos.length ? `<div class="rows">${todos.map(x => todoRow(x)).join("")}</div>` : `<p class="hint" style="margin:0">Work that needs doing but isn't done yet: something you noticed, or something the shop recommended.</p>`}
+    ${c.project ? "" : `<h3>Pending service needed<button class="link" data-a="addtodo">Add</button></h3>
+    ${todos.length ? `<div class="rows">${todos.map(x => todoRow(x)).join("")}</div>` : `<p class="hint" style="margin:0">Work that needs doing but isn't done yet: something you noticed, or something the shop recommended.</p>`}`}
 
     <h3>Tires<button class="link" data-a="tires">${tfacts.length ? "Edit" : "Add details"}</button></h3>
     <div class="panel tires">${tiresSVG(c)}<div>${tfacts.length ? `<dl class="facts" style="margin:0">${tfacts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : `<p class="hint" style="margin:0">Add the size, when they were fitted and the tread depth at each wheel.</p>`}
@@ -915,11 +971,13 @@ function renderCar(){
 }
 function renderService(){
   const cars = Object.values(S.cars).sort(byCar), many = cars.length > 1;
-  const all = cars.flatMap(c => planDues(c).map(d => ({ c, d }))), todos = cars.flatMap(c => todosOf(c.id));
+  const all = cars.flatMap(c => planDues(c).map(d => ({ c, d }))), todos = cars.flatMap(c => openTodos(c.id));
   const pick = st => all.filter(x => x.d.state === st), rows = xs => xs.map(x => svcRow(x.c, x.d, many)).join("");
   const now = rows(pick("overdue")) + todos.filter(t => t.pri === "urgent").map(t => todoRow(t, many)).join("");
   const soon = rows(pick("soon")) + todos.filter(t => t.pri === "soon").map(t => todoRow(t, many)).join("");
-  const other = todos.filter(t => t.pri !== "urgent" && t.pri !== "soon").map(t => todoRow(t, many)).join("");
+  const calm = t => t.pri !== "urgent" && t.pri !== "soon";
+  const other = todos.filter(t => calm(t) && !(S.cars[t.carId] || {}).project).map(t => todoRow(t, many)).join("")
+    + cars.filter(c => c.project && openTodos(c.id).some(calm)).map(c => `<div class="svc"><button class="main" data-a="open" data-id="${esc(c.id)}"><span class="name">${esc(carShort(c))} project</span><br><span class="due">${esc(projectLine(projectStats(c)))}</span></button><button class="btn sm ghost" data-a="open" data-id="${esc(c.id)}">Open</button></div>`).join("");
   const later = rows(pick("ok").sort((a, b) => a.d.left - b.d.left).slice(0, 8)), unk = pick("unknown").length;
   $("#v-service").innerHTML = `<h2>Service</h2><p class="lede">What's due across your vehicles, worked out from each one's schedule, miles and records.</p>
     ${!cars.length ? `<p class="empty">Add a vehicle first.</p>` : `
@@ -1180,29 +1238,48 @@ function todoForm(o = {}){
   const t = o.id ? S.todos[o.id] : null, cars = Object.values(S.cars).sort(byCar);
   if (o.id && !t) return;
   if (!cars.length) { toast("Add a vehicle first"); return; }
-  let pri = t ? (PRI[t.pri] ? t.pri : "later") : "soon";
-  const carId = t ? t.carId : o.carId || S.car || cars[0].id;
-  openSheet(`<h2>${t ? "Pending service" : "Add pending service"}</h2>
+  const carId = t ? t.carId : o.carId || S.car || cars[0].id, proj = id => !!(S.cars[id] || {}).project;
+  let pri = t ? (PRI[t.pri] ? t.pri : "later") : proj(carId) ? "later" : "soon";
+  openSheet(`<h2>${proj(carId) ? (t ? "Project job" : "Add a job") : t ? "Pending service" : "Add pending service"}</h2>
     <div class="form">
       <label class="full" ${cars.length > 1 ? "" : "hidden"}>Vehicle<select id="t-car">${cars.map(c => `<option value="${esc(c.id)}" ${c.id === carId ? "selected" : ""}>${esc(carTitle(c))}${c.name && !isEx(c.id) ? " (" + esc(c.name) + ")" : ""}</option>`).join("")}</select></label>
       <label class="full">What needs doing<input type="text" id="t-text" value="${esc(t ? t.text : "")}" placeholder="e.g. Rear brake pads are getting thin"></label>
       <div class="full"><div class="hint" style="margin-bottom:4px">How soon</div><div class="seg" id="t-pri">${Object.entries(PRI).map(([k, n]) => `<button type="button" data-p="${k}" aria-pressed="${k === pri}">${n}</button>`).join("")}</div></div>
+      <label>Time to do it yourself (hours)<input type="text" id="t-hrs" inputmode="decimal" value="${t && t.hrs != null ? +(+t.hrs).toFixed(2) : ""}" placeholder="e.g. 1.5"></label>
       <label>Estimated cost ($)<input type="text" id="t-est" inputmode="decimal" value="${t && t.est != null ? esc(t.est) : ""}"></label>
-      <label>Noted on<input type="date" id="t-added" max="${today()}" value="${esc(t ? t.added || "" : today())}"></label>
+      ${cloudOn() ? `<div class="full row"><button type="button" class="btn sm ghost" id="t-guess">Estimate the time and cost</button><span class="hint" id="t-gmsg" style="flex:1;min-width:140px"></span></div>` : ""}
+      <label class="full">Noted on<input type="date" id="t-added" max="${today()}" value="${esc(t ? t.added || "" : today())}"></label>
       <label class="full">Notes<textarea id="t-note" placeholder="Who said so, part numbers, quotes…">${esc(t ? t.note || "" : "")}</textarea></label>
     </div>
     <div class="actions" style="margin-top:16px"><button class="btn" id="t-save">Save</button><button class="btn ghost" id="t-cancel">Cancel</button></div>
-    ${t ? `<div class="minor"><button class="link" id="t-done">Mark it done</button><button class="link" id="t-del" style="color:var(--bad)">Delete</button></div>` : ""}`);
+    ${t ? `<div class="minor"><button class="link" id="t-done">${t.done ? "Mark it not done" : "Mark it done"}</button>${proj(carId) && !t.done ? `<button class="link" id="t-log">Log it as a service record</button>` : ""}<button class="link" id="t-del" style="color:var(--bad)">Delete</button></div>` : ""}`);
+  if ($("#t-guess")) $("#t-guess").onclick = async () => {
+    const text = $("#t-text").value.trim(), msg = m => { if ($("#t-gmsg")) $("#t-gmsg").textContent = m; };
+    if (!text) { msg("Say what the job is first."); return $("#t-text").focus(); }
+    $("#t-guess").disabled = true; msg("Estimating…");
+    try {
+      const [j] = await estimateJobs(S.cars[$("#t-car").value], [text]);
+      if (!$("#t-gmsg")) return;
+      const a = !!j && j.hrs != null && suggest("#t-hrs", String(j.hrs)), b = !!j && j.est != null && suggest("#t-est", String(j.est));
+      msg(a || b ? "Rough estimate filled in. Change it if you know better." : j && (j.hrs != null || j.est != null) ? "There are numbers in already. Clear a box to have it filled." : "Couldn't estimate that one. Try describing the job more exactly.");
+    } catch(e){ msg(e.message); }
+    if ($("#t-guess")) $("#t-guess").disabled = false;
+  };
   $("#t-pri").onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; pri = b.dataset.p; document.querySelectorAll("#t-pri button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); };
   $("#t-cancel").onclick = closeSheet;
   $("#t-save").onclick = () => {
     const text = $("#t-text").value.trim(), cid = $("#t-car").value;
     if (!text) { toast("Say what needs doing"); $("#t-text").focus(); return; }
-    const n = { ...(t || {}), id: t ? t.id : newId(isEx(cid) ? "ex_todo" : "todo"), carId: cid, text, pri, est: nz($("#t-est").value), added: $("#t-added").value || today(), note: $("#t-note").value.trim() };
-    S.todos[n.id] = n; saveAll(); closeSheet(); renderAll(); toast(t ? "Saved" : "Added to pending");
+    const n = { ...(t || {}), id: t ? t.id : newId(isEx(cid) ? "ex_todo" : "todo"), carId: cid, text, pri, hrs: hrsOf($("#t-hrs").value), est: nz($("#t-est").value), added: $("#t-added").value || today(), note: $("#t-note").value.trim() };
+    S.todos[n.id] = n; saveAll(); closeSheet(); renderAll(); toast(t ? "Saved" : proj(cid) ? "Added to the project" : "Added to pending");
   };
   if (t) {
-    $("#t-done").onclick = () => todoDone(t.id);
+    $("#t-done").onclick = () => {
+      if (!proj(t.carId)) return todoDone(t.id);      // on a project the job stays on the list, ticked off
+      const n = { ...S.todos[t.id] }; if (n.done) delete n.done; else n.done = today();
+      S.todos[t.id] = n; saveAll(); closeSheet(); renderAll(); toast(n.done ? "Ticked off" : "Back on the list");
+    };
+    if ($("#t-log")) $("#t-log").onclick = () => recForm({ carId:t.carId, title:t.text, todoId:t.id });
     $("#t-del").onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = "Tap again to delete"; return; } delete S.todos[t.id]; saveAll(); closeSheet(); renderAll(); toast("Deleted"); };
   }
   if (!t) $("#t-text").focus();
@@ -1370,7 +1447,10 @@ function recForm(o = {}){
     syncMiles(S.cars[carId]); if (r && r.carId !== carId) syncMiles(S.cars[r.carId]);
     let added = 0;
     document.querySelectorAll("#r-recbox [data-rec]").forEach(cb => { if (!cb.checked) return; const tid = newId(isEx(carId) ? "ex_todo" : "todo"); S.todos[tid] = { id:tid, carId, text: recommended[+cb.dataset.rec], pri:"soon", est:null, added:date, from:id, note:"Recommended by " + (g("#r-shop") || "the shop") }; added++; });
-    if (o.todoId) delete S.todos[o.todoId];
+    if (o.todoId && S.todos[o.todoId]) {      // the pending item this record finishes: cleared, or ticked off on a project
+      if ((S.cars[S.todos[o.todoId].carId] || {}).project) S.todos[o.todoId] = { ...S.todos[o.todoId], done: date };
+      else delete S.todos[o.todoId];
+    }
     saveAll(); closeSheet(); renderAll(); toast(added ? `Record saved, ${plural(added, "item")} added to pending` : "Record saved");
   };
 }
@@ -1396,6 +1476,95 @@ function recordRows(){
     ...filteredRecs().map(r => { const c = S.cars[r.carId] || {}; return [r.date, carTitle(c), c.vin || "", r.miles ?? "", (r.types || []).map(t => typeName(c, t)).join("; "), r.title || "", r.shop || "", r.total ?? "", r.inv || "", r.notes || "", linesText(r.lines).replace(/\n/g, "; "), (r.photos || []).length]; })];
 }
 
+/* ---------- project jobs: rough do-it-yourself times and costs from the free reader ---------- */
+async function askText(prompt){
+  if (!cloudOn()) throw new Error("Estimates need online storage. Connect it in Settings, or type the numbers in yourself.");
+  let r;
+  try { r = await fetch(`${cloudBase()}/identify`, { method:"POST", headers:{ "Authorization":"Bearer " + CFG.cloudKey, "Content-Type":"application/json" }, body: JSON.stringify({ prompt: prompt + "\nReply with only the JSON object, no other text." }) }); }
+  catch(e){ throw new Error("Couldn't reach online storage. Check the internet connection."); }
+  if (r.status === 401) throw new Error("Online storage rejected the household key. Check it in Settings.");
+  if (r.status === 400 || r.status === 404 || r.status === 501) throw new Error("Estimates aren't switched on in your online storage. Type the numbers in yourself.");
+  if (r.status === 429) throw new Error("The free estimator has hit today's limit. It resets overnight (UTC). Type the numbers in yourself for now.");
+  if (!r.ok) throw new Error("The estimate didn't come back (error " + r.status + "). Try again.");
+  return (await r.json()).text || "";
+}
+/* The answer is a list of small objects. If it was cut short, the complete ones are still used. */
+function jobsIn(text){
+  let list = null;
+  try { const j = parseJSON(text); list = Array.isArray(j) ? j : j && j.jobs; } catch(e){}
+  if (!Array.isArray(list)) { list = []; for (const m of String(text).match(/\{[^{}]*\}/g) || []) { try { list.push(JSON.parse(m)); } catch(e){} } }
+  const hrs = v => { const n = parseFloat(v); return isNaN(n) || n <= 0 || n > 300 ? null : Math.max(0.25, Math.round(n * 4) / 4); };
+  const cost = v => { const n = nz(v); return n == null || n < 0 || n > 100000 ? null : Math.round(n); };
+  return list.filter(x => x && typeof x === "object").map(x => ({ i: parseInt(x.i, 10), text: String(x.n || x.name || "").trim().slice(0, 80), hrs: hrs(x.h ?? x.hours), est: cost(x.c ?? x.cost) }));
+}
+const carForPrompt = c => [carTitle(c), c.trim, c.engine].filter(Boolean).join(", ");
+const EST_RULES = `"h" is realistic working hours for a careful home mechanic with ordinary hand tools, doing the job themselves. "c" is the usual US price in dollars for the parts and materials, using aftermarket or good used parts where that is normal for this vehicle. Give one best number for each. Use null only when a job is too vague to estimate.`;
+async function estimateJobs(c, names){
+  const got = jobsIn(await askText(`The owner of a ${carForPrompt(c)} is planning repairs to do at home. Estimate each job.
+Jobs:
+${names.map((n, i) => `${i + 1}. ${n}`).join("\n")}
+${EST_RULES}
+Reply with only JSON: {"jobs":[{"i": job number, "h": hours, "c": dollars}]} with one entry per job.`));
+  return names.map((n, i) => got.find(j => j.i === i + 1) || (got.length === names.length && isNaN(got[i].i) ? got[i] : null));
+}
+async function jobsFromNotes(c, notes){
+  return jobsIn(await askText(`The owner of a ${carForPrompt(c)} is fixing it up as a project. Their notes on what it needs:
+"""${notes.slice(0, 3000)}"""
+Split the notes into separate jobs, one per part or repair. Keep to what the owner wrote: do not add jobs they did not mention. Give each a short plain name, and say which side or end of the vehicle when the notes do.
+${EST_RULES}
+Reply with only JSON: {"jobs":[{"n": "job name, under 50 characters", "h": hours, "c": dollars}]} with at most 30 jobs.`)).filter(j => j.text);
+}
+/* Turns the known-issues note into a job list, shown for a look before anything is added. */
+async function buildJobs(id){
+  const c = S.cars[id]; if (!c) return;
+  const notes = (c.issues || "").trim();
+  if (!notes) return toast("Write what it needs under Known issues first (Edit vehicle)");
+  openSheet(`<h2>Jobs from the known issues</h2><p class="hint" id="bj-msg" style="margin:0 0 8px">Reading your notes and estimating each job…</p><div id="bj-list"></div>
+    <div class="actions" style="margin-top:14px"><button class="btn" id="bj-add" disabled>Add to the project</button><button class="btn ghost" id="bj-cancel">Cancel</button></div>`);
+  $("#bj-cancel").onclick = closeSheet;
+  const msg = (t, bad) => { const m = $("#bj-msg"); if (m) { m.textContent = t; m.style.color = bad ? "var(--bad)" : ""; } };
+  let jobs;
+  try { jobs = await jobsFromNotes(c, notes); } catch(e){ return msg(e.message, true); }
+  if (!$("#bj-list")) return;
+  const have = new Set(todosOf(id).map(t => String(t.text || "").trim().toLowerCase()));
+  jobs = jobs.filter(j => !have.has(j.text.toLowerCase()));
+  if (!jobs.length) return msg(have.size ? "Nothing new was found in the notes. The jobs in them are already on the list." : "No jobs could be picked out of the notes. Add them one at a time with Add a job.", !have.size);
+  msg(`Found ${plural(jobs.length, "job")}. Untick any you don't want. The times and costs are rough estimates you can change afterwards.`);
+  $("#bj-list").innerHTML = `<div class="rows"><div class="job head"><span></span><span>Job</span><span class="num">DIY time</span><span class="num">Cost</span></div>
+    ${jobs.map((j, i) => `<label class="job" style="cursor:pointer"><input type="checkbox" data-j="${i}" checked><span class="name">${esc(j.text)}</span><span class="num${j.hrs == null ? " none" : ""}">${j.hrs == null ? "–" : fmtHrs(j.hrs)}</span><span class="num${j.est == null ? " none" : ""}">${j.est == null ? "–" : money0(j.est)}</span></label>`).join("")}</div>
+    <label class="projtick" style="margin-top:12px"><input type="checkbox" id="bj-clear"> Remove the known-issues note now that it's a list</label>`;
+  $("#bj-add").disabled = false;
+  $("#bj-add").onclick = () => {
+    let n = 0;
+    document.querySelectorAll("#bj-list [data-j]").forEach(cb => {
+      if (!cb.checked) return;
+      const j = jobs[+cb.dataset.j], tid = newId(isEx(id) ? "ex_todo" : "todo");
+      S.todos[tid] = { id:tid, carId:id, text:j.text, pri:"later", hrs:j.hrs, est:j.est, added:today(), note:"" }; n++;
+    });
+    if (!n) return toast("Tick at least one job");
+    if ($("#bj-clear").checked) S.cars[id] = { ...S.cars[id], issues:"" };
+    saveAll(); closeSheet(); renderAll(); toast(`${plural(n, "job")} added to the project`);
+  };
+}
+/* Fills in the time and cost on jobs that have none. */
+async function guessJobs(id, btn){
+  const c = S.cars[id]; if (!c) return;
+  const need = openTodos(id).filter(t => t.hrs == null || t.est == null); if (!need.length) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Estimating…"; }
+  try {
+    let filled = 0;
+    for (let k = 0; k < need.length; k += 20) {
+      const part = need.slice(k, k + 20), got = await estimateJobs(c, part.map(t => t.text));
+      part.forEach((t, i) => {
+        const g = got[i], cur = S.todos[t.id]; if (!g || !cur) return;
+        const n = { ...cur }; if (n.hrs == null && g.hrs != null) n.hrs = g.hrs; if (n.est == null && g.est != null) n.est = g.est;
+        if (n.hrs !== cur.hrs || n.est !== cur.est) { S.todos[t.id] = n; filled++; }
+      });
+    }
+    saveAll(); renderAll(); toast(filled ? `Estimated ${plural(filled, "job")}. Tap one to change it.` : "Couldn't estimate those. Try describing the jobs more exactly.");
+  } catch(e){ renderAll(); toast(e.message); }
+}
+
 /* ---------- taps ---------- */
 $("#app").addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
@@ -1411,6 +1580,15 @@ $("#app").addEventListener("click", async e => {
   if (a === "tires") return tiresForm(car);
   if (a === "svc") return svcSheet(id, b.dataset.t);
   if (a === "done") return recForm({ carId:id, types:[b.dataset.t] });
+  if (a === "project") {
+    const c = S.cars[car]; if (!c) return;
+    const n = { ...c }; if (b.checked) n.project = true; else delete n.project;
+    S.cars[car] = n; saveAll(); renderAll();
+    return toast(b.checked ? "Marked as a project. List its jobs here." : openTodos(car).length ? "No longer a project. Its open jobs are under Pending service needed." : "No longer a project");
+  }
+  if (a === "jobdone") { const t = S.todos[id]; if (!t) return; const n = { ...t }; if (b.checked) n.done = today(); else delete n.done; S.todos[id] = n; saveAll(); return renderAll(); }
+  if (a === "buildjobs") return buildJobs(car);
+  if (a === "guessjobs") return guessJobs(car, b);
   if (a === "addtodo") return todoForm({ carId:car });
   if (a === "todo") return todoForm({ id });
   if (a === "tododone") return todoDone(id);
