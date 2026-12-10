@@ -1871,7 +1871,7 @@ function readConnectLink(){
 /* A device already unlocked for Home Stock, Garage Stock or Tech Stock doesn't need the key typed again. */
 function borrowKey(){
   if (CFG.cloudKey || CFG.localOnly) return false;
-  for (const k of ["techstock.cfg", "garagestock.cfg", "homestock.cfg"]) {
+  for (const k of ["techstock.cfg", "garagestock.cfg", "homestock.cfg", "toystock.cfg"]) {
     try { const c = JSON.parse(localStorage.getItem(k) || "{}"); if (c.cloudKey) { CFG.cloudKey = c.cloudKey; if (c.cloudUrl) CFG.cloudUrl = c.cloudUrl; CFG.sync = true; saveCfg(); return true; } } catch(e){}
   }
   return false;

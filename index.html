@@ -1355,7 +1355,7 @@ function rowHTML(it){
 }
 
 /* ---------- sheet ---------- */
-function openSheet(html){ if (cam && cam.els.inSheet) stopCam(); $("#sheetCard").innerHTML = html; $("#sheet").hidden = false; $("#sheetCard").scrollTop = 0; fillPhotos($("#sheetCard")); }
+function openSheet(html){ if (cam && cam.els.inSheet) stopCam(); $("#sheetCard").onchange = null; $("#sheetCard").innerHTML = html; $("#sheet").hidden = false; $("#sheetCard").scrollTop = 0; fillPhotos($("#sheetCard")); }
 function closeSheet(){ if (cam && cam.els.inSheet) stopCam(); $("#sheet").hidden = true; $("#sheetCard").innerHTML = ""; }
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });

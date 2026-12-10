@@ -4,7 +4,7 @@ A phone-friendly inventory for everything electronic at home: network gear, PoE 
 
 Live: https://mcgillpreston-glitch.github.io/tech/
 
-Also in this repo: **[Home Base](hub/)**, the page that opens all four household apps (https://mcgillpreston-glitch.github.io/tech/hub/), and **[Auto Log](auto/)**, the vehicle log (https://mcgillpreston-glitch.github.io/tech/auto/). The button with four squares in the header goes to Home Base.
+Also in this repo: **[Home Base](hub/)**, the page that opens all five household apps (https://mcgillpreston-glitch.github.io/tech/hub/), **[Auto Log](auto/)**, the vehicle log (https://mcgillpreston-glitch.github.io/tech/auto/), and **[Toy Stock](toys/)**, the toy inventory (https://mcgillpreston-glitch.github.io/tech/toys/). The button with four squares in the header goes to Home Base.
 
 - **Departments** modeled on an electronics store: Networking, Security Cameras & NVR, Computers, Phones & Tablets, Gaming, Video Games (by platform), TV & Home Theater, Audio, Smart Home, Cameras & Drones, Movies & Music, Power & Batteries, Cables & Adapters, Install & Repair.
 - **Barcode scanning** of boxes and game cases (looked up on UPCitemdb and Open Products Facts), plus **serial number and MAC address scanning** from device labels (Code 128, Code 39, QR, Data Matrix).

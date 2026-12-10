@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Home Base</title>
-<meta name="description" content="One page for the household apps: Home Stock, Garage Stock, Tech Stock and Auto Log.">
+<meta name="description" content="One page for the household apps: Home Stock, Garage Stock, Tech Stock, Toy Stock and Auto Log.">
 <meta name="theme-color" content="#f1f2f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,19 +14,19 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=Barlow+Semi+Condensed:wght@700;800&family=IBM+Plex+Sans+Condensed:wght@700&family=Saira+Semi+Condensed:wght@700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=Barlow+Semi+Condensed:wght@700;800&family=IBM+Plex+Sans+Condensed:wght@700&family=Saira+Semi+Condensed:wght@700&family=Baloo+2:wght@800&display=swap">
 <style>
 /* The page itself stays neutral; each tile wears its own app's colour and lettering. */
 :root{
   --bg:#f1f2f3; --surface:#ffffff; --sunk:#e3e6e9; --line:#cfd4da; --ink:#15181c; --muted:#5c6570;
   --warn:#8f5b00; --warn-soft:#f7e7c6; --bad:#b0302a; --bad-soft:#f6d9d6; --loan:#2b5fa8; --loan-soft:#dbe5f6;
-  --home:#1d6b57; --garage:#a63d1c; --tech:#0a6c74; --auto:#1c46b8;
+  --home:#1d6b57; --garage:#a63d1c; --tech:#0a6c74; --auto:#1c46b8; --toys:#6a3fd4;
   --body:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#111315; --surface:#191c20; --sunk:#23272c; --line:#2c3238; --ink:#e9ecef; --muted:#929aa4;
   --warn:#f0b04e; --warn-soft:#382a12; --bad:#f2847a; --bad-soft:#3d1d1a; --loan:#86aef0; --loan-soft:#1b2940;
-  --home:#5cc0a2; --garage:#ec7f57; --tech:#3fc1c9; --auto:#8fb0ff; color-scheme:dark}}
+  --home:#5cc0a2; --garage:#ec7f57; --tech:#3fc1c9; --auto:#8fb0ff; --toys:#b79cff; color-scheme:dark}}
 *{box-sizing:border-box}
 :root{padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
@@ -52,12 +52,15 @@ h2{font-size:15px;font-weight:700;margin:24px 0 8px}
 .t-garage{--a:var(--garage)} .t-garage .tname,.t-garage .cells b{font-family:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;font-weight:800}
 .t-tech{--a:var(--tech)} .t-tech .tname,.t-tech .cells b{font-family:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700}
 .t-auto{--a:var(--auto)} .t-auto .tname,.t-auto .cells b{font-family:"Saira Semi Condensed","Arial Narrow",system-ui,sans-serif;font-weight:700}
+.t-toys{--a:var(--toys)} .t-toys .tname,.t-toys .cells b{font-family:"Baloo 2","Trebuchet MS",system-ui,sans-serif;font-weight:800}
+.t-toys .tname{text-transform:none;font-size:30px}
 .t-home .tname{letter-spacing:.01em} .t-garage .tname{letter-spacing:.02em} .t-tech .tname,.t-auto .tname{letter-spacing:.03em}
 /* the little mark each app carries beside its name */
 .mark{display:inline-block;flex:none;margin-right:9px}
 .t-garage .mark{width:22px;height:14px;background:repeating-linear-gradient(-45deg,#f2c230 0 4px,var(--ink) 4px 8px);border-radius:2px}
 .t-tech .mark{width:10px;height:10px;border-radius:50%;background:#36d27a;box-shadow:0 0 0 3px color-mix(in srgb,#36d27a 22%,transparent)}
 .t-auto .mark{width:20px;height:13px;border-block:4px solid #e0a800}
+.t-toys .mark{width:10px;height:10px;border-radius:50%;background:#e5484d;box-shadow:13px 0 0 #ffd23f,26px 0 0 #2f7fe0;margin-right:35px}
 .t-home .mark{width:20px;height:14px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 7px,transparent 7px 9px)}
 .cells{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
 .cells span{background:var(--bg);border-radius:10px;padding:8px 8px 7px;font-size:12px;line-height:1.2;color:var(--muted);min-width:0}
@@ -92,7 +95,7 @@ input[type=password],input[type=text]{flex:1;min-width:160px;border:1px solid va
   <section id="lock" hidden>
     <h2>Unlock this device</h2>
     <div class="panel">
-      <p>Your lists are private. Enter the household key once and all four apps open on this device without asking again.</p>
+      <p>Your lists are private. Enter the household key once and all five apps open on this device without asking again.</p>
       <div class="row"><input type="password" id="key" autocomplete="off" placeholder="Household key (gs_…)" aria-label="Household key"><button class="btn" id="unlock">Unlock</button></div>
       <p class="hint" id="lockmsg" style="margin-top:8px;min-height:1.3em"></p>
     </div>
@@ -110,7 +113,7 @@ input[type=password],input[type=text]{flex:1;min-width:160px;border:1px solid va
   <section id="share" hidden>
     <h2>Another phone, tablet or computer</h2>
     <div class="panel">
-      <p>Copy the setup link and open it once on the other device. It unlocks all four apps there. Anyone with the link can see and change your lists, so only share it with your household.</p>
+      <p>Copy the setup link and open it once on the other device. It unlocks all five apps there. Anyone with the link can see and change your lists, so only share it with your household.</p>
       <div class="row"><button class="btn" id="copy">Copy the setup link</button></div>
       <p class="hint" id="sharemsg" style="margin-top:8px"></p>
     </div>
@@ -138,6 +141,7 @@ const APPS = [
   { id:"home", name:"Home Stock", href:"/shopping/", cfg:"homestock.cfg", sync:"homestock.sync", desc:"Pantry, fridge and household supplies, with the shopping list", stats: homeStats },
   { id:"garage", name:"Garage Stock", href:"/garage/", cfg:"garagestock.cfg", sync:"garagestock.sync", desc:"Tools and shop supplies, where they live and who has them", stats: () => shelfStats("garagestock.v1", "/garage/", "tool") },
   { id:"tech", name:"Tech Stock", href:"/tech/", cfg:"techstock.cfg", sync:"techstock.sync", desc:"Network gear, cameras, computers, consoles, games and A/V", stats: () => shelfStats("techstock.v1", "/tech/", "device") },
+  { id:"toys", name:"Toy Stock", href:"/tech/toys/", cfg:"toystock.cfg", sync:"toystock.sync", desc:"Toys and games, where they live, and what needs batteries or internet", stats: () => shelfStats("toystock.v1", "/tech/toys/", "toy") },
   { id:"auto", name:"Auto Log", href:"/tech/auto/", cfg:"autolog.cfg", sync:"autolog.sync", desc:"Vehicles: miles, health, oil changes, tires and service records", stats: autoStats },
 ];
 
