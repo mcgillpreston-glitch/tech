@@ -2239,6 +2239,7 @@ function editItem(it, isNew, auto){
       const prev = target.value; target.value = v;
       markSugg(target.closest("label"), () => { target.value = prev; }, target);
       msg(`Read <span class="mono">${esc(v)}</span>. Check it matches the label.`);
+      if (!suggSource) suggSource = "the label's barcode";
       updateBar();
     });
   });
